@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.15
+    VoxTrotBravo v4.16
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.15</title>
+    <title>VoxTrotBravo v4.16</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -55,13 +55,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.15</h2>
+        <h2>VoxTrotBravo v4.16</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.15</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.16</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
@@ -250,134 +250,6 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             };
         }
 
-        // Build only occupied destinations. Each yield bounds main-thread work even
-        // when one original bond spans a long distance on release.
-        function* rasterSoftPull(s, dx, dy, dz) {
-            const {outer, base, weights, occupied, width} = s;
-            const radius = outer + 1, plane = width * width;
-            const strides = [1, width, plane];
-            const output = new Map();
-            const minX = -radius + Math.min(dx, 0), minY = -radius + Math.min(dy, 0), minZ = -radius + Math.min(dz, 0);
-            const spanX = width + Math.abs(dx), spanY = width + Math.abs(dy), strideZ = spanX * spanY;
-            const radiusSq = outer * outer, strain = Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dz));
-            let budget = 0;
-
-            for (let i = 0; i < s.total; i++) {
-                const p = occupied[i], weight = weights[p], state = base[p];
-                const ax = p % width - radius, ay = Math.floor(p / width) % width - radius, az = Math.floor(p / plane) - radius;
-                const px = ax + weight * dx, py = ay + weight * dy, pz = az + weight * dz;
-                const ix = Math.round(px), iy = Math.round(py), iz = Math.round(pz);
-                // In a compression, rigid core samples win over the shell and infill.
-                if (weight) plot(ix, iy, iz, state, weight === 1 ? 2 : 1);
-                for (let face = 0; weight > 0 && face < 6; face++) {
-                    const axis = face >> 1, sign = (face & 1) ? 1 : -1;
-                    const n = p + sign * strides[axis];
-                    if (!base[n] || (sign < 0 && weights[n] > 0)) continue;
-                    const w = weights[n];
-                    const qx = ax + (axis === 0 ? sign : 0) + w * dx;
-                    const qy = ay + (axis === 1 ? sign : 0) + w * dy;
-                    const qz = az + (axis === 2 ? sign : 0) + w * dz;
-                    const ex = Math.round(qx), ey = Math.round(qy), ez = Math.round(qz);
-                    let x = ix, y = iy, z = iz;
-                    if (Math.abs(ex-x) + Math.abs(ey-y) + Math.abs(ez-z) <= 1) continue;
-                    const sx = Math.sign(ex-x), sy = Math.sign(ey-y), sz = Math.sign(ez-z);
-                    const tx = sx ? 1/Math.abs(qx-px) : Infinity;
-                    const ty = sy ? 1/Math.abs(qy-py) : Infinity;
-                    const tz = sz ? 1/Math.abs(qz-pz) : Infinity;
-                    let nx = sx ? (0.5 + sx * (x-px)) * tx : Infinity;
-                    let ny = sy ? (0.5 + sy * (y-py)) * ty : Infinity;
-                    let nz = sz ? (0.5 + sz * (z-pz)) * tz : Infinity;
-                    // Cross one grid face at a time, even on a diagonal. Only bonds
-                    // that existed before the press can add material between cells.
-                    while (x !== ex || y !== ey || z !== ez) {
-                        const a = x === ex ? Infinity : nx, b = y === ey ? Infinity : ny, c = z === ez ? Infinity : nz;
-                        let t;
-                        if (a <= b && a <= c) { t = a; x += sx; nx += tx; }
-                        else if (b <= c) { t = b; y += sy; ny += ty; }
-                        else { t = c; z += sz; nz += tz; }
-                        if (x !== ex || y !== ey || z !== ez) plot(x,y,z, t < 0.5 ? state : base[n], 0);
-                        if (++budget >= 256) { budget = 0; yield; }
-                    }
-                }
-                // Stretch a cell face as an area, too. Its four vertices must all
-                // exist in the original grid, so holes and disconnected sheets stay open.
-                // Bonds alone would leave holes inside a sheet pulled across its plane.
-                for (let normal=0; normal<3; normal++) {
-                    const a=(normal+1)%3, b=(normal+2)%3;
-                    if ((a===0 || b===0) && ax===radius || (a===1 || b===1) && ay===radius ||
-                        (a===2 || b===2) && az===radius) continue;
-                    const p1=p+strides[a], p2=p+strides[b], p3=p1+strides[b];
-                    if (!base[p1] || !base[p2] || !base[p3] || !(weight || weights[p1] || weights[p2] || weights[p3])) continue;
-                    if (needsFaceFill(p,p1,p2,p3,normal)) yield* fillPatch(p,p1,p2,p3,ax,ay,az,a,b);
-                }
-                if ((budget += 12) >= 256) { budget = 0; yield; }
-            }
-            return {output, minX, minY, minZ, spanX, spanY, strideZ};
-
-            function needsFaceFill(p0,p1,p2,p3,normal) {
-                // Under an ordinary pull the stretched interior is covered by its
-                // six-neighbor bonds. Spend area samples on exposed sheets and
-                // silhouettes. Extreme strain also gets interior area samples.
-                if (strain>2*(s.outer-s.inner)) return true;
-                const step=strides[normal];
-                return !(base[p0+step] && base[p1+step] && base[p2+step] && base[p3+step] &&
-                         base[p0-step] && base[p1-step] && base[p2-step] && base[p3-step]);
-            }
-
-            function* fillPatch(p0,p1,p2,p3,x,y,z,a,b) {
-                const w0=weights[p0], w1=weights[p1], w2=weights[p2], w3=weights[p3];
-                const spread=Math.max(w0,w1,w2,w3)-Math.min(w0,w1,w2,w3);
-                if (spread*strain<0.5) return;
-                // Slice across equal-weight contours. Translation cancels along
-                // each contour. This costs O(pull length) rather than sampling a
-                // dense 2-D grid with O(pull length squared) work per source face.
-                yield* triangle(p0,p1,p3,0,0,1,0,1,1);
-                yield* triangle(p0,p3,p2,0,0,1,1,0,1);
-
-                function* triangle(i0,i1,i2,u0,v0,u1,v1,u2,v2) {
-                    let lo=weights[i0], mid=weights[i1], hi=weights[i2];
-                    if (lo>mid) { [lo,mid]=[mid,lo]; [u0,u1]=[u1,u0]; [v0,v1]=[v1,v0]; }
-                    if (mid>hi) { [mid,hi]=[hi,mid]; [u1,u2]=[u2,u1]; [v1,v2]=[v2,v1]; }
-                    if (lo>mid) { [lo,mid]=[mid,lo]; [u0,u1]=[u1,u0]; [v0,v1]=[v1,v0]; }
-                    if (hi===lo) return;
-                    const slices=Math.ceil(2*(1+strain*(hi-lo)));
-                    for (let j=0; j<=slices; j++) {
-                        const t=j/slices, w=lo+(hi-lo)*t, lu=u0+(u2-u0)*t, lv=v0+(v2-v0)*t;
-                        let ru,rv;
-                        if (w<mid || mid===hi) {
-                            const k=mid===lo ? 0 : (w-lo)/(mid-lo);
-                            ru=u0+(u1-u0)*k; rv=v0+(v1-v0)*k;
-                        } else {
-                            const k=(w-mid)/(hi-mid);
-                            ru=u1+(u2-u1)*k; rv=v1+(v2-v1)*k;
-                        }
-                        const wx=x+dx*w, wy=y+dy*w, wz=z+dz*w;
-                        // A contour fits inside one original unit quad.
-                        for (let k=0; k<=2; k++) {
-                            const u=lu+(ru-lu)*.5*k, v=lv+(rv-lv)*.5*k;
-                            plot(Math.round(wx+(a===0?u:b===0?v:0)),Math.round(wy+(a===1?u:b===1?v:0)),
-                                Math.round(wz+(a===2?u:b===2?v:0)),base[v<.5?(u<.5?p0:p1):(u<.5?p2:p3)],0);
-                        }
-                        if ((budget+=3)>=256) { budget=0; yield; }
-                    }
-                }
-            }
-
-            function plot(x,y,z,state,priority) {
-                const key = x-minX + (y-minY)*spanX + (z-minZ)*strideZ;
-                const outside = x*x + y*y + z*z >= radiusSq;
-                // A destination outside the original sphere may fill empty space,
-                // never replace an existing stationary voxel there.
-                const packed = state | (outside ? 0x10000000 : 0) | (priority << 29);
-                const existing = output.get(key);
-                if (existing === undefined) {
-                    // Before writing, bound transient destination and undo storage on exceptionally long pulls.
-                    if (output.size >= 1_000_000) throw new RangeError('Pull exceeds one million output cells. Use a shorter pull.');
-                    output.set(key,packed);
-                } else if ((existing >>> 29) < priority) output.set(key,packed);
-            }
-        }
-
         document.addEventListener('DOMContentLoaded', () => {
 
         // Workaround for a Chromium + Quest Link WebXR Layers freeze.
@@ -505,7 +377,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let leftTriggerValue = 0; // New: tracking trigger pressure 
 
         const SOFT_MAX_RADIUS = 20;
-        const softSettings = {inner: 3, outer: 8, falloff: 'linear'};
+        const softSettings = {inner: 3, outer: 8, falloff: 'smooth', curveMid: .5};
         let softStroke = null;
         let softRightPress = false;
         let softNotice = '';
@@ -513,7 +385,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             const radius = (v, fallback) => Number.isInteger(v) ? Math.max(1, Math.min(SOFT_MAX_RADIUS, v)) : fallback;
             softSettings.inner = Math.min(SOFT_MAX_RADIUS - 1, radius(saved?.inner, 3));
             softSettings.outer = Math.max(softSettings.inner + 1, radius(saved?.outer, 8));
-            softSettings.falloff = saved?.falloff === 'smooth' ? 'smooth' : 'linear';
+            softSettings.falloff = saved?.falloff === 'linear' ? 'linear' : 'smooth';
+            softSettings.curveMid = [.25,.5,.75].includes(saved?.curveMid) ? saved.curveMid : .5;
         }
 
         // Spray Brush config
@@ -1262,47 +1135,158 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             material.customProgramCacheKey = () => 'vtb-surface-' + mat;
             return material;
         });
-        // Clip individual original voxel centers even inside a large merged face.
-        // Unaffected regions keep their normal shaders. modelMatrix is specific to
-        // the region; its origin is converted back to the editable voxel grid.
-        const softClipCenter = {value: new THREE.Vector3()};
-        const softClipRadiusSq = {value: 0};
-        const softWorldToGrid = {value: new THREE.Matrix4()};
-        const softDelta = {value: new THREE.Vector3()};
-        const softClipMaterials = surfaceMaterial.map((original, m) => {
-            const material = original.clone();
-            material.onBeforeCompile = shader => {
+        const softDelta={value:new THREE.Vector3()};
+        const softPreviewMaterials=voxelMaterials.map((original,m)=>{
+            const mat=original.clone();
+            mat.vertexColors=true;
+            if ('flatShading' in mat) mat.flatShading=true;
+            mat.side=THREE.DoubleSide; mat.forceSinglePass=true;
+            mat.onBeforeCompile=shader=>{
+                if (m===2) applyNeonFace(shader,'uv - vec2(0.5)');
+                shader.uniforms.softDelta=softDelta;
+                shader.vertexShader='attribute vec4 softXZ; attribute float softY; uniform vec3 softDelta;\n'+
+                    shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+                        transformed += vec3(dot(softXZ.xy,softDelta.xz),softY*softDelta.y,dot(softXZ.zw,softDelta.xz));`);
+            };
+            mat.customProgramCacheKey=()=>'vtb-soft-field-'+m;
+            return mat;
+        });
+
+        // Each region clips the union of the original spheres using one packed
+        // lookup per fragment, independent of how many mirrors intersect it.
+        function softClipMaterial(clip,m) {
+            if (clip.materials[m]) return clip.materials[m];
+            const original=surfaceMaterial[m], mat=original.clone();
+            mat.onBeforeCompile=shader=>{
                 original.onBeforeCompile(shader);
-                shader.uniforms.softCenter = softClipCenter;
-                shader.uniforms.softRadiusSq = softClipRadiusSq;
-                shader.uniforms.softWorldToGrid = softWorldToGrid;
-                shader.vertexShader = 'uniform mat4 softWorldToGrid; uniform vec3 softCenter; varying vec3 softCell;\n' +
-                    shader.vertexShader.replace('vec3 transformed = surfacePosition();',
-                        'vec3 transformed = surfacePosition(); softCell = (floor((softWorldToGrid * modelMatrix[3]).xyz + 0.5) - softCenter) + transformed - surfaceNormal()*0.01;');
-                shader.fragmentShader = 'uniform float softRadiusSq; varying vec3 softCell;\n' +
-                    shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-                        vec3 d = floor(softCell + 0.5);
-                        if (dot(d,d) < softRadiusSq) discard;`);
+                shader.uniforms.softMask={value:clip.texture};
+                shader.uniforms.softMaskMin={value:clip.min};
+                shader.vertexShader='varying vec3 softCell;\n'+shader.vertexShader.replace('vec3 transformed = surfacePosition();',
+                    'vec3 transformed = surfacePosition(); softCell = transformed - 0.01*surfaceNormal();');
+                shader.fragmentShader='uniform highp usampler3D softMask; uniform ivec3 softMaskMin; varying vec3 softCell;\n'+
+                    shader.fragmentShader.replace('#include <clipping_planes_fragment>',`#include <clipping_planes_fragment>
+                        ivec3 cell=ivec3(floor(softCell+0.5))-softMaskMin;
+                        ivec3 address=ivec3(cell.x>>3,cell.yz);
+                        if (all(greaterThanEqual(cell,ivec3(0))) && all(lessThan(address,textureSize(softMask,0)))) {
+                            if ((texelFetch(softMask,address,0).r & (1u<<uint(cell.x&7)))!=0u) discard;
+                        }`);
             };
-            material.customProgramCacheKey = () => 'vtb-soft-clip-' + m;
-            return material;
-        });
-        const softPreviewMaterials = voxelMaterials.map((original, m) => {
-            const material = original.clone();
-            material.vertexColors = true;
-            if ('flatShading' in material) material.flatShading=true;
-            material.side = THREE.DoubleSide;
-            material.forceSinglePass = true;
-            material.onBeforeCompile = shader => {
-                if (m === 2) applyNeonFace(shader, 'uv - vec2(0.5)');
-                shader.uniforms.softDelta = softDelta;
-                shader.vertexShader = 'attribute float softWeight; uniform vec3 softDelta;\n' +
-                    shader.vertexShader.replace('#include <begin_vertex>',
-                        '#include <begin_vertex>\ntransformed += softDelta * softWeight;');
-            };
-            material.customProgramCacheKey = () => 'vtb-soft-preview-' + m;
-            return material;
-        });
+            mat.customProgramCacheKey=()=>'vtb-soft-clip-union-'+m;
+            return clip.materials[m]=mat;
+        }
+
+        function* buildSoftMasks(s) {
+            const masks=new Map(), r=s.outer-1, outerSq=s.outer*s.outer;
+            for (const c of s.active) {
+                for (let z=(c.z-r)>>7;z<=(c.z+r)>>7;z++) for (let y=(c.y-r)>>7;y<=(c.y+r)>>7;y++) {
+                    for (let x=(c.x-r)>>7;x<=(c.x+r)>>7;x++) {
+                        const region=regions.get(x+','+y+','+z);
+                        if (!region) continue;
+                        let clip=masks.get(region);
+                        if (!clip) {clip={min:new THREE.Vector3(127,127,127),max:new THREE.Vector3(0,0,0),centers:[],materials:[]};masks.set(region,clip);}
+                        const cx=c.x-region.x, cy=c.y-region.y, cz=c.z-region.z;
+                        clip.min.x=Math.min(clip.min.x,Math.max(0,cx-r)); clip.max.x=Math.max(clip.max.x,Math.min(127,cx+r));
+                        clip.min.y=Math.min(clip.min.y,Math.max(0,cy-r)); clip.max.y=Math.max(clip.max.y,Math.min(127,cy+r));
+                        clip.min.z=Math.min(clip.min.z,Math.max(0,cz-r)); clip.max.z=Math.max(clip.max.z,Math.min(127,cz+r));
+                        clip.centers.push(c);
+                    }
+                }
+                yield;
+            }
+            for (const [region,clip] of masks) {
+                const {min,max}=clip, rows=Math.ceil((max.x-min.x+1)/8), h=max.y-min.y+1, depth=max.z-min.z+1;
+                const bits=new Uint8Array(rows*h*depth);
+                for (const c of clip.centers) {
+                    const cx=c.x-region.x, cy=c.y-region.y, cz=c.z-region.z;
+                    for (let z=Math.max(min.z,cz-r);z<=Math.min(max.z,cz+r);z++) {
+                        for (let y=Math.max(min.y,cy-r);y<=Math.min(max.y,cy+r);y++) {
+                            const q=outerSq-1-(z-cz)**2-(y-cy)**2;
+                            if (q<0) continue;
+                            const span=Math.floor(Math.sqrt(q));
+                            const lo=Math.max(min.x,cx-span)-min.x, hi=Math.min(max.x,cx+span)-min.x;
+                            const row=rows*(y-min.y+(z-min.z)*h);
+                            for (let x=lo;x<=hi;x++) bits[row+(x>>3)]|=1<<(x&7);
+                        }
+                        if ((z&3)===0) yield;
+                    }
+                }
+                const tex=new THREE.Data3DTexture(bits,rows,h,depth);
+                tex.format=THREE.RedIntegerFormat; tex.type=THREE.UnsignedByteType;
+                tex.minFilter=tex.magFilter=THREE.NearestFilter; tex.unpackAlignment=1; tex.needsUpdate=true;
+                clip.texture=tex;
+                s.clipped.set(region,clip);
+                yield;
+            }
+        }
+
+        function* buildSoftPreview(s) {
+            const counts=[0,0,0,0];
+            for (const t of s.tiles) {
+                for (let i=0;i<t.owned.length;i++) if (t.faces[i]) {
+                    const m=(t.state[t.owned[i]]>>>24)-1; counts[m]+=countBits(t.faces[i]);
+                }
+                yield;
+            }
+            const buffers=counts.map(n=>n?{pos:new Float32Array(n*12),norm:new Int8Array(n*12),rgb:new Uint8Array(n*12),
+                xz:new Float32Array(n*16),y:new Float32Array(n*4),uv:new Uint8Array(n*8),
+                index:n*4>65535?new Uint32Array(n*6):new Uint16Array(n*6),face:0}:null);
+            const du=[0,1,1,0], dv=[0,0,1,1];
+            for (const t of s.tiles) {
+                const seen=new Uint8Array(t.state.length), corners=new Float32Array(t.state.length*5);
+                for (let i=0;i<t.owned.length;i++) {
+                    if ((i&31)===31) yield;
+                    if (!t.faces[i]) continue;
+                    const p=t.owned[i], state=t.state[p], b=buffers[(state>>>24)-1];
+                    const x=p%SOFT_ROW, y=Math.floor(p/SOFT_ROW)%SOFT_ROW, z=Math.floor(p/SOFT_PLANE);
+                    for (let f=0;f<6;f++) if (t.faces[i]&(1<<f)) {
+                        const axis=f>>1, sign=f&1?1:-1, start=4*b.face;
+                        for (let j=0;j<4;j++) {
+                            const u=(du[j]-.5)*sign, v=dv[j]-.5;
+                            const vx=x+(axis===0?sign*.5:axis===1?v:u), vy=y+(axis===0?u:axis===1?sign*.5:v);
+                            const vz=z+(axis===0?v:axis===1?u:sign*.5);
+                            const wx=vx+t.x-1, wy=vy+t.y-1, wz=vz+t.z-1, vi=start+j,k=vi*3;
+                            b.pos[k]=wx-s.cx; b.pos[k+1]=wy-s.cy; b.pos[k+2]=wz-s.cz;
+                            b.norm[k+axis]=sign;b.rgb[k]=state;b.rgb[k+1]=state>>>8;b.rgb[k+2]=state>>>16;
+                            b.uv[2*vi]=du[j]; b.uv[2*vi+1]=dv[j];
+                            const corner=Math.floor(vx)+Math.floor(vy)*SOFT_ROW+Math.floor(vz)*SOFT_PLANE, at=corner*5;
+                            if (!seen[corner]) {
+                                seen[corner]=1;
+                                let rigid=0, pinned=false;
+                                for (const off of softCorners) {
+                                    const q=corner+off;
+                                    if (!t.state[q]) continue;
+                                    if (!t.weight[q]) { pinned=true; break; }
+                                    if (t.weight[q]===1) {
+                                        for(let n=0;n<5;n++) corners[at+n]+=t.coeff[q*5+n];
+                                        rigid++;
+                                    }
+                                }
+                                if (pinned) corners.fill(0,at,at+5);
+                                else if (rigid) {for(let n=0;n<5;n++) corners[at+n]/=rigid;}
+                                else softField(s,t.centers,wx,wy,wz,corners,at);
+                            }
+                            for(let n=0;n<4;n++) b.xz[4*vi+n]=corners[at+n];
+                            b.y[vi]=corners[at+4];
+                        }
+                        const k=b.face++*6;
+                        b.index[k]=start;b.index[k+1]=start+1;b.index[k+2]=start+2;
+                        b.index[k+3]=start;b.index[k+4]=start+2;b.index[k+5]=start+3;
+                    }
+                }
+            }
+            const group=new THREE.Group();
+            group.position.set(s.cx,s.cy,s.cz).multiplyScalar(VOXEL_SIZE);group.scale.setScalar(VOXEL_SIZE);
+            for (let m=0;m<4;m++) {
+                const b=buffers[m];if (!b) continue;
+                const g=new THREE.BufferGeometry();
+                g.setIndex(new THREE.BufferAttribute(b.index,1));
+                g.setAttribute('position',new THREE.BufferAttribute(b.pos,3));g.setAttribute('normal',new THREE.BufferAttribute(b.norm,3));
+                g.setAttribute('color',new THREE.BufferAttribute(b.rgb,3,true));g.setAttribute('uv',new THREE.BufferAttribute(b.uv,2));
+                g.setAttribute('softXZ',new THREE.BufferAttribute(b.xz,4));g.setAttribute('softY',new THREE.BufferAttribute(b.y,1));
+                const mesh=new THREE.Mesh(g,softPreviewMaterials[m]);mesh.frustumCulled=false;group.add(mesh);
+            }
+            return group;
+        }
 
         const softGuides = new THREE.Group();
         const guidePoints = [];
@@ -1327,141 +1311,273 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         softGuides.visible = false;
         worldGroup.add(softGuides);
 
-        function softWeight(distance, s) {
-            const t = Math.max(0, Math.min(1, (s.outer-distance)/(s.outer-s.inner)));
-            return s.falloff === 'smooth' ? t*t*(3-2*t) : t;
+        // Two instanced line draws for secondary guides. Very large arrays keep
+        // a representative set of outlines while the edit still uses every copy.
+        const SOFT_GUIDE_LIMIT=128;
+        const softCopyGeo=new THREE.InstancedBufferGeometry();
+        softCopyGeo.setAttribute('position',softGuideGeo.getAttribute('position'));
+        for (const [name,size] of [['softOrigin',3],['softXZ',4],['softY',1]]) {
+            softCopyGeo.setAttribute(name,new THREE.InstancedBufferAttribute(new Float32Array(SOFT_GUIDE_LIMIT*size),size).setUsage(THREE.DynamicDrawUsage));
+        }
+        softCopyGeo.instanceCount=0;
+        function softCopyGuide(color,opacity,moving) {
+            const mat=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
+                uniforms:{radius:{value:1},delta:softDelta,tint:{value:new THREE.Color(color)},alpha:{value:opacity}},
+                vertexShader:`attribute vec3 softOrigin; attribute vec4 softXZ; attribute float softY;
+                    uniform float radius; uniform vec3 delta;
+                    void main() {
+                        vec3 p=softOrigin+position*radius;
+                        ${moving?'p+=vec3(dot(softXZ.xy,delta.xz),softY*delta.y,dot(softXZ.zw,delta.xz));':''}
+                        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+                    }`,
+                fragmentShader:`uniform vec3 tint; uniform float alpha;
+                    void main(){ gl_FragColor=vec4(tint,alpha);
+                        #include <colorspace_fragment>
+                    }`});
+            const line=new THREE.LineSegments(softCopyGeo,mat);
+            line.scale.setScalar(VOXEL_SIZE);line.frustumCulled=false;line.renderOrder=5;
+            softGuides.add(line);return line;
+        }
+        const softCopyInner=softCopyGuide(0xffb260,.65,true), softCopyOuter=softCopyGuide(0x69dfdf,.36,false);
+        const guideCache={x:NaN,y:NaN,z:NaN,syms:null,active:null,axes:new Float32Array(5)};
+        function refreshSoftGuideCopies(s,x,y,z,ops) {
+            const active=s?.active || null;
+            if (guideCache.x===x && guideCache.y===y && guideCache.z===z && guideCache.syms===ops && guideCache.active===active) return;
+            Object.assign(guideCache,{x,y,z,syms:ops,active});
+            // The preview subset is bounded even before the capture has finished.
+            const iter=softCenters(x,y,z,ops,SOFT_GUIDE_LIMIT);
+            let step;do {step=iter.next();} while(!step.done);
+            const copies=step.value;
+            const {softOrigin,softXZ,softY}=softCopyGeo.attributes;
+            let count=0;
+            const axes=new Float32Array(5);
+            for(let n=0;n<copies.length;n++){
+                const c=copies[n];
+                if(s && active) {
+                    const nearby=s.guideFields?.get(c.x+','+c.y+','+c.z);
+                    if (nearby) axes.set(nearby); else axes.set(c.axes);
+                } else axes.set(c.axes);
+                if (n===0) { guideCache.axes.set(axes);continue; }
+                softOrigin.setXYZ(count,c.x,c.y,c.z);
+                softXZ.setXYZW(count,axes[0],axes[1],axes[2],axes[3]);softY.setX(count,axes[4]);count++;
+            }
+            softCopyGeo.instanceCount=count;
+            for(const attr of [softOrigin,softXZ,softY]){
+                attr.clearUpdateRanges();
+                if(count){attr.addUpdateRange(0,count*attr.itemSize);attr.needsUpdate=true;}
+            }
         }
 
-        // Snapshot a padded brush-local lattice once. Sparse chunks stream their
-        // occupied slots. In dense chunks, read just the overlap with the brush.
-        function captureSoftStroke(cx, cy, cz) {
-            const {inner, outer, falloff} = softSettings;
-            const radius = outer+1, width = 2*radius+1, plane = width*width, volume = width*plane;
-            const base = new Uint32Array(volume), weights = new Float32Array(volume), occupied = new Uint32Array(volume);
-            const minX=cx-radius, minY=cy-radius, minZ=cz-radius;
-            let count=0, hasCore=false;
-            function remember(x,y,z,state) {
-                const p=x+y*width+z*plane;
-                if (!base[p]) occupied[count++]=p;
-                base[p]=state;
+        function softWeight(distance, s) {
+            if (distance<=s.inner) return 1;
+            if (distance>=s.outer) return 0;
+            const r=(distance-s.inner)/(s.outer-s.inner);
+            if (s.falloff==='linear') return 1-r;
+            // curveMid is where the shell carries half the controller displacement.
+            const near=s.curveMid*(1-r), t=near/(near+(1-s.curveMid)*r);
+            return t*t*(3-2*t);
+        }
+
+        // The existing symmetry table already includes mirrored and rotated array
+        // offsets. Translation acts on the grab center only, never on its motion.
+        function softRound(v) {
+            return v<0 ? -Math.floor(-v+.5) : Math.floor(v+.5);
+        }
+        function* softCenters(x,y,z,syms,limit=Infinity, occupiedNear=null) {
+            const centers=new Map(), orientations=new Map();
+            const stride=Math.max(1,Math.ceil(syms.length/limit));
+            for (let i=0; i<syms.length; i+=stride) {
+                if ((Math.floor(i/stride)&63)===63) yield;
+                const op=syms[i];
+                const a=op.cos*op.sx, b=op.sin*op.sz, c=-op.sin*op.sx, d=op.cos*op.sz;
+                // Match the brush's locked grid center, including the separate
+                // rounding of the polar center and rotated array offset.
+                const cx=Math.round(a*x+b*z)+Math.round(op.tx), cy=op.sy*y+Math.round(op.ty);
+                const cz=Math.round(c*x+d*z)+Math.round(op.tz);
+                if (occupiedNear && !occupiedNear(cx,cy,cz)) continue;
+                const key=cx+','+cy+','+cz;
+                let center=centers.get(key);
+                if (!center) {
+                    center={x:cx,y:cy,z:cz, axes:[0,0,0,0,0], seen:new Set()};
+                    centers.set(key,center);
+                }
+                const code=(op.p<<3) | (op.sx<0?1:0) | (op.sy<0?2:0) | (op.sz<0?4:0);
+                let orientation=orientations.get(code);
+                if (!orientation) {
+                    orientation=[a,b,c,d,op.sy].map(n=>Math.round(n*1e6)).join(',');
+                    orientations.set(code,orientation);
+                }
+                if (!center.seen.has(orientation)) {
+                    center.seen.add(orientation);
+                    center.axes[0]+=a; center.axes[1]+=b; center.axes[2]+=c; center.axes[3]+=d; center.axes[4]+=op.sy;
+                }
             }
-            for (let cz0=minZ>>5; cz0<=(cz+radius)>>5; cz0++) for (let cy0=minY>>5; cy0<=(cy+radius)>>5; cy0++) {
-                for (let cx0=minX>>5; cx0<=(cx+radius)>>5; cx0++) {
-                    const chunk = getChunkFast(cx0,cy0,cz0);
+            const result=[];
+            for (const center of centers.values()) {
+                for (let k=0;k<5;k++) {
+                    const v=center.axes[k]/center.seen.size;
+                    center.axes[k]=Math.abs(v)<1e-7 ? 0 : v;
+                }
+                delete center.seen;
+                result.push(center);
+                if ((result.length&127)===0) yield;
+            }
+            return result;
+        }
+
+        // Five coefficients describe the XZ rotation/reflection and Y reflection
+        // of a 3-D pull. Overlaps carry at most the strongest local influence.
+        // A unique rigid core wins. Coincident or shared cores average their
+        // directions, keeping a mirror plane and the polar axis stationary across it.
+        function softField(s, centers, x,y,z, out,offset=0) {
+            let peak=0, sum=0, cores=0, a=0,b=0,c=0,d=0,e=0;
+            for (const center of centers) {
+                const rx=x-center.x, ry=y-center.y, rz=z-center.z, d2=rx*rx+ry*ry+rz*rz;
+                if (d2>=s.outer*s.outer) continue;
+                const axes=center.axes;
+                let blend;
+                if (d2<=s.inner*s.inner) {
+                    if (!cores) { sum=a=b=c=d=e=0; }
+                    cores++; peak=1; blend=1;
+                } else {
+                    if (cores) continue;
+                    const w=softWeight(Math.sqrt(d2),s);
+                    peak=Math.max(peak,w);
+                    // Shell influence joins the rigid core continuously.
+                    blend=centers.length===1 ? 1 : w/Math.max(1e-12,1-w);
+                }
+                sum+=blend;
+                a+=blend*axes[0]; b+=blend*axes[1]; c+=blend*axes[2]; d+=blend*axes[3]; e+=blend*axes[4];
+            }
+            const scale=sum ? peak/sum : 0;
+            out[offset]=a*scale; out[offset+1]=b*scale; out[offset+2]=c*scale;
+            out[offset+3]=d*scale; out[offset+4]=e*scale;
+            return peak;
+        }
+
+        const SOFT_TILE=8, SOFT_ROW=SOFT_TILE+2, SOFT_PLANE=SOFT_ROW*SOFT_ROW;
+        const softSteps=[1,SOFT_ROW,SOFT_PLANE];
+        const softCorners=[0,1,SOFT_ROW,SOFT_ROW+1,SOFT_PLANE,SOFT_PLANE+1,SOFT_PLANE+SOFT_ROW,SOFT_PLANE+SOFT_ROW+1];
+
+        function* softCoreOccupied(center, r) {
+            const {x,y,z}=center;
+            if (voxelStateAt(x,y,z)) return true;
+            let work=0;
+            for (let cz=(z-r)>>5;cz<=(z+r)>>5;cz++) for (let cy=(y-r)>>5;cy<=(y+r)>>5;cy++) {
+                for (let cx=(x-r)>>5;cx<=(x+r)>>5;cx++) {
+                    const chunk=getChunkFast(cx,cy,cz);
                     if (!chunk) continue;
-                    const ox=cx0*32-minX, oy=cy0*32-minY, oz=cz0*32-minZ;
-                    const x0=Math.max(0,-ox), x1=Math.min(31,width-1-ox);
-                    const y0=Math.max(0,-oy), y1=Math.min(31,width-1-oy);
-                    const z0=Math.max(0,-oz), z1=Math.min(31,width-1-oz);
-                    const extent=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
-                    for (let m=3; m>=0; m--) {
-                        const layer=chunk.layers[m];
+                    const bx=cx*32-x, by=cy*32-y, bz=cz*32-z;
+                    const x0=Math.max(0,-r-bx), x1=Math.min(31,r-bx), y0=Math.max(0,-r-by), y1=Math.min(31,r-by);
+                    const z0=Math.max(0,-r-bz), z1=Math.min(31,r-bz);
+                    for (const layer of chunk.layers) {
                         if (!layer?.count) continue;
-                        const tag=(m+1)<<24;
-                        if (layer.count < extent*3) {
-                            for (let i=0; i<layer.count; i++) {
-                                const p=layer.indexToLocal[i], x=p&31, y=(p>>5)&31, z=p>>10;
-                                if (x<x0 || x>x1 || y<y0 || y>y1 || z<z0 || z>z1) continue;
-                                remember(ox+x,oy+y,oz+z,tag | readRGB(layer.colors,i*3));
+                        if (layer.count<(x1-x0+1)*(y1-y0+1)*(z1-z0+1)) {
+                            for (let i=0;i<layer.count;i++) {
+                                const p=layer.indexToLocal[i], dx=bx+(p&31), dy=by+((p>>5)&31), dz=bz+(p>>10);
+                                if (dx*dx+dy*dy+dz*dz<=r*r) return true;
+                                if (++work===256) {work=0; yield;}
                             }
                         } else {
-                            for (let z=z0; z<=z1; z++) for (let y=y0; y<=y1; y++) {
-                                const local=(y<<5)|(z<<10);
-                                for (let x=x0; x<=x1; x++) {
-                                    const i=layer.indexOf(local+x);
-                                    if (i!==65535) remember(ox+x,oy+y,oz+z,tag | readRGB(layer.colors,i*3));
+                            for (let iz=z0;iz<=z1;iz++) for (let iy=y0;iy<=y1;iy++) {
+                                const left=r*r-(bz+iz)**2-(by+iy)**2;
+                                if (left<0) continue;
+                                const reach=Math.floor(Math.sqrt(left)), row=(iz<<10)|(iy<<5);
+                                for (let ix=Math.max(x0,-reach-bx);ix<=Math.min(x1,reach-bx);ix++) {
+                                    if (layer.indexOf(row+ix)!==65535) return true;
                                 }
+                                if ((work+=x1-x0+1)>=256) {work=0; yield;}
                             }
                         }
                     }
                 }
             }
-            let moving=0;
-            for (let i=0; i<count; i++) {
-                const p=occupied[i], x=p%width-radius, y=Math.floor(p/width)%width-radius, z=Math.floor(p/plane)-radius;
-                const d2=x*x+y*y+z*z;
-                if (d2>=outer*outer) continue;
-                weights[p]=softWeight(Math.sqrt(d2),softSettings);
-                if (d2<=inner*inner) hasCore=true;
-                // Keep moving cells first and the occupied stationary halo after
-                // them. Infill can then visit each original grid face only once.
-                occupied[i]=occupied[moving];
-                occupied[moving++]=p;
-            }
-            return hasCore ? {cx,cy,cz,inner,outer,falloff,width,base,weights,occupied,count:moving,total:count} : null;
+            return false;
         }
 
-        function* buildSoftPreview(s) {
-            const {width, outer, base, occupied, count}=s, plane=width*width, radius=outer+1;
-            const strides=[1,width,plane], corners=[0,1,width,width+1,plane,plane+1,plane+width,plane+width+1];
-            const counts=[0,0,0,0], faces=new Uint8Array(count);
-            for (let i=0; i<count; i++) {
-                const p=occupied[i], m=(base[p]>>>24)-1;
-                for (let f=0; f<6; f++) {
-                    const neighbor=base[p+(f&1 ? 1 : -1)*strides[f>>1]]>>>24;
-                    if (!neighbor || (neighbor===2 && m!==1)) { faces[i] |= 1<<f; counts[m]++; }
-                }
-                if ((i&255)===255) yield;
-            }
-            const buffers=counts.map(n => n ? {pos:new Float32Array(n*12), norm:new Int8Array(n*12),
-                rgb:new Uint8Array(n*12), weight:new Float32Array(n*4), uv:new Uint8Array(n*8),
-                index: n*4>65535 ? new Uint32Array(n*6) : new Uint16Array(n*6), face:0} : null);
-            const du=[0,1,1,0], dv=[0,0,1,1], vertexWeights=new Float32Array(base.length).fill(-1);
-            for (let i=0; i<count; i++) {
-                if ((i&63)===63) yield;
-                if (!faces[i]) continue;
-                const p=occupied[i], state=base[p], b=buffers[(state>>>24)-1];
-                const x=p%width-radius, y=Math.floor(p/width)%width-radius, z=Math.floor(p/plane)-radius;
-                for (let f=0; f<6; f++) if (faces[i] & (1<<f)) {
-                    const axis=f>>1, sign=(f&1)?1:-1, start=4*b.face;
-                    for (let j=0; j<4; j++) {
-                        const u=(du[j]-.5)*sign, v=dv[j]-.5;
-                        const vx=x+(axis===0?sign*.5:axis===1?v:u);
-                        const vy=y+(axis===0?u:axis===1?sign*.5:v);
-                        const vz=z+(axis===0?v:axis===1?u:sign*.5);
-                        const vi=start+j, k=vi*3;
-                        b.pos[k]=vx; b.pos[k+1]=vy; b.pos[k+2]=vz;
-                        b.norm[k+axis]=sign;
-                        b.rgb[k]=state; b.rgb[k+1]=state>>>8; b.rgb[k+2]=state>>>16;
-                        b.uv[2*vi]=du[j]; b.uv[2*vi+1]=dv[j];
-                        // Shared corners get a single displacement. Corners shared
-                        // with a stationary cell stay welded to the original surface.
-                        const corner=Math.floor(vx)+radius+(Math.floor(vy)+radius)*width+(Math.floor(vz)+radius)*plane;
-                        if (vertexWeights[corner]<0) {
-                            let w=softWeight(Math.sqrt(vx*vx+vy*vy+vz*vz),s);
-                            for (const offset of corners) {
-                                const q=corner+offset;
-                                if (!base[q]) continue;
-                                if (s.weights[q]===0) { w=0; break; }
-                                if (s.weights[q]===1) w=1;
-                            }
-                            vertexWeights[corner]=w;
-                        }
-                        b.weight[vi]=vertexWeights[corner];
+        function* captureSoftTiles(s) {
+            if (!totalActiveVoxels) return false;
+            const tiles=new Map(), radius=s.outer+2;
+            function occupiedNear(x,y,z) {
+                for(let iz=(z-s.inner)>>5;iz<=(z+s.inner)>>5;iz++) for(let iy=(y-s.inner)>>5;iy<=(y+s.inner)>>5;iy++) {
+                    for(let ix=(x-s.inner)>>5;ix<=(x+s.inner)>>5;ix++) {
+                        if(getChunkFast(ix,iy,iz)?.layers.some(layer=>layer?.count)) return true;
                     }
-                    const k=b.face++*6;
-                    b.index[k]=start; b.index[k+1]=start+1; b.index[k+2]=start+2;
-                    b.index[k+3]=start; b.index[k+4]=start+2; b.index[k+5]=start+3;
+                }
+                return false;
+            }
+            // Large arrays can cover thousands of empty positions. Avoid retaining
+            // an object or a brush lattice for each unoccupied copy.
+            const copies=yield* softCenters(s.cx,s.cy,s.cz,s.syms,Infinity,s.syms.length>SOFT_GUIDE_LIMIT?occupiedNear:null);
+            const active=[];
+            let work=0;
+            for (const center of copies) {
+                if ((++work&15)===0) yield;
+                if (!(yield* softCoreOccupied(center,s.inner))) continue;
+                active.push(center);
+                for (let z=(center.z-radius)>>3;z<=(center.z+radius)>>3;z++) {
+                    for (let y=(center.y-radius)>>3;y<=(center.y+radius)>>3;y++) {
+                        for (let x=(center.x-radius)>>3;x<=(center.x+radius)>>3;x++) {
+                            if ((++work&63)===0) yield;
+                            const chunk=getChunkFast(x>>2,y>>2,z>>2);
+                            if (!chunk || !chunk.layers.some(l=>l?.count)) continue;
+                            const ox=x*SOFT_TILE, oy=y*SOFT_TILE, oz=z*SOFT_TILE;
+                            const rx=Math.max(ox-center.x-1,center.x-ox-SOFT_TILE,0);
+                            const ry=Math.max(oy-center.y-1,center.y-oy-SOFT_TILE,0);
+                            const rz=Math.max(oz-center.z-1,center.z-oz-SOFT_TILE,0);
+                            if (rx*rx+ry*ry+rz*rz>=s.outer*s.outer) continue;
+                            const key=x+','+y+','+z;
+                            let tile=tiles.get(key);
+                            if (!tile) { tile={x:ox,y:oy,z:oz,centers:[]};tiles.set(key,tile); }
+                            tile.centers.push(center);
+                        }
+                    }
                 }
             }
-            const group=new THREE.Group();
-            group.position.set(s.cx,s.cy,s.cz).multiplyScalar(VOXEL_SIZE);
-            group.scale.setScalar(VOXEL_SIZE);
-            for (let m=0; m<4; m++) {
-                const b=buffers[m];
-                if (!b) continue;
-                const g=new THREE.BufferGeometry();
-                g.setIndex(new THREE.BufferAttribute(b.index,1));
-                g.setAttribute('position',new THREE.BufferAttribute(b.pos,3));
-                g.setAttribute('normal',new THREE.BufferAttribute(b.norm,3));
-                g.setAttribute('color',new THREE.BufferAttribute(b.rgb,3,true));
-                g.setAttribute('uv',new THREE.BufferAttribute(b.uv,2));
-                g.setAttribute('softWeight',new THREE.BufferAttribute(b.weight,1));
-                const mesh=new THREE.Mesh(g,softPreviewMaterials[m]);
-                mesh.frustumCulled=false;
-                group.add(mesh);
+            if (!active.length) return false;
+            s.active=active;
+            let total=0;
+            for (const tile of tiles.values()) {
+                const volume=SOFT_PLANE*SOFT_ROW;
+                const state=new Uint32Array(volume), weight=new Float32Array(volume), coeff=new Float32Array(volume*5);
+                const owned=[], masks=[];
+                let moving=0, haloMoves=false;
+                for (let iz=0;iz<SOFT_ROW;iz++) for (let iy=0;iy<SOFT_ROW;iy++) {
+                    const gz=tile.z+iz-1, gy=tile.y+iy-1;
+                    const ownedRow=iz>0 && iz<=SOFT_TILE && iy>0 && iy<=SOFT_TILE;
+                    for (let ix=0;ix<SOFT_ROW;ix++) {
+                        const p=iz*SOFT_PLANE+iy*SOFT_ROW+ix, gx=tile.x+ix-1;
+                        const value=voxelStateAt(gx,gy,gz);
+                        if (!value) continue;
+                        state[p]=value;
+                        const w=softField(s,tile.centers,gx,gy,gz,coeff,5*p);
+                        weight[p]=w;
+                        if (w) haloMoves=true;
+                        if (ownedRow && ix>0 && ix<=SOFT_TILE) {
+                            owned.push(p);
+                            if (w) moving++;
+                        }
+                    }
+                    if ((iy&3)===3) yield;
+                }
+                if (!haloMoves || !owned.length) continue;
+                total+=moving;
+                if (total>1_000_000) throw new RangeError('Pull exceeds one million source voxels. Reduce the radius or number of copies.');
+                for (const p of owned) {
+                    if (!weight[p]) { masks.push(0); continue; }
+                    const m=state[p]>>>24;
+                    let faceMask=0;
+                    for (let f=0;f<6;f++) {
+                        const other=state[p+(f&1?1:-1)*softSteps[f>>1]]>>>24;
+                        if (!other || (other===2 && m!==2)) faceMask|=1<<f;
+                    }
+                    masks.push(faceMask);
+                }
+                Object.assign(tile,{state,weight,coeff,owned,faces:masks});
+                s.tiles.push(tile);
+                yield;
             }
-            return group;
+            return total>0;
         }
 
         function registerChunk(chunk) {
@@ -1582,7 +1698,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             const replacement = [];
             for (let m = 0; m < batches.length; m++) {
-                if (batches[m]?.length) replacement.push(surfaceMesh(r, batches[m], softStroke?.clipped.has(r) && !softStroke.handoff?.has(r) ? softClipMaterials[m] : surfaceMaterial[m]));
+                if (batches[m]?.length) {
+                    const clip=softStroke?.preview && !softStroke.handoff?.has(r) && softStroke.clipped.get(r);
+                    replacement.push(surfaceMesh(r,batches[m],clip ? softClipMaterial(clip,m) : surfaceMaterial[m]));
+                }
             }
             disposeSurfaces(r.meshes);
             for (const mesh of replacement) {
@@ -2680,12 +2799,29 @@ function updatePlanePreview(start, end, isPainting) {
         leftMenuMesh.visible = false; leftMenuMesh.position.set(0, 0.15, -0.05); leftMenuMesh.rotation.x = -Math.PI / 4;
         xrLeft.add(leftMenuMesh);
 
+        function drawSoftCurve(ctx,s) {
+            const x=52,y=345,w=408,h=61, core=x+w*s.inner/s.outer;
+            ctx.fillStyle='#393d3d';ctx.fillRect(x,y,w,h);
+            ctx.strokeStyle='#717c78';ctx.lineWidth=1;ctx.beginPath();
+            ctx.moveTo(x,y+h/2);ctx.lineTo(x+w,y+h/2);ctx.stroke();
+            ctx.strokeStyle='#ffc079';ctx.beginPath();ctx.moveTo(core,y);ctx.lineTo(core,y+h);ctx.stroke();
+            ctx.strokeStyle='#7aded7';ctx.lineWidth=3;ctx.beginPath();
+            for(let i=0;i<=64;i++){
+                const v=softWeight(s.outer*i/64,s), px=x+w*i/64, py=y+2+(1-v)*(h-4);
+                if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);
+            }
+            ctx.stroke();ctx.fillStyle=studioPalette.muted;ctx.font='700 13px Consolas,monospace';
+            ctx.textAlign='left';ctx.fillText('CENTER',x,y+h+18);ctx.textAlign='right';ctx.fillText('OUTER EDGE',x+w,y+h+18);
+            ctx.textAlign='center';
+            const half=s.inner+(s.falloff==='linear' ? .5 : s.curveMid)*(s.outer-s.inner);
+            ctx.fillText('Half pull at '+Number(half.toFixed(2))+' vox',256,y+h+18);
+        }
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
             const activeInfo=studioTools.find(item=>item.id===activeTool);
             studioHeader(leftMenuCtx,activeInfo?.name || activeTool,'A / TOOL OPTIONS');
             leftMenuCtx.fillStyle=studioPalette.muted;leftMenuCtx.textAlign='center';leftMenuCtx.font='11px system-ui,sans-serif';
-            if (activeTool==='softSculpt') leftMenuCtx.fillText('RADII IN VOXELS',256,503);
+            if (activeTool==='softSculpt') leftMenuCtx.fillText(activeSymmetries.length>SOFT_GUIDE_LIMIT ? 'RADII IN VOXELS   /   LARGE ARRAY GUIDES SAMPLED' : 'RADII IN VOXELS',256,503);
             else if (inPointSheet()) leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED   /   X: END SHEET' : 'L TRIGGER: PIN   /   X: END SHEET',256,503);
             else if (activeTool === 'line') leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED' : 'HOLD LEFT TRIGGER TO PIN START',256,503);
             else if(!(activeTool==='select'&&hasSelection&&transformMode==='copy')) leftMenuCtx.fillText('X TO CHANGE TOOLS / B FOR COLORS',256,503);
@@ -2787,17 +2923,19 @@ function updatePlanePreview(start, end, isPainting) {
                     drawButton(leftMenuCtx,110,y,292,48,label+'  '+radius,false);
                     drawButton(leftMenuCtx,413,y,65,48,'+',false);
                 }
-                studioSection(leftMenuCtx,'Stretch falloff',225);
-                drawButton(leftMenuCtx,34,247,215,46,'EVEN',softSettings.falloff==='linear');
-                drawButton(leftMenuCtx,263,247,215,46,'EASED',softSettings.falloff==='smooth');
-                leftMenuCtx.textAlign='center'; leftMenuCtx.fillStyle=studioPalette.muted;
-                leftMenuCtx.font='700 16px Consolas,monospace';
-                leftMenuCtx.fillText('Hold the right trigger and pull.',256,340);
-                leftMenuCtx.fillText('Amber moves. Teal marks the fixed boundary.',256,374,462);
-                leftMenuCtx.fillText('Release to fill the stretch.',256,408);
-                if (softNotice || (softStroke && softStroke.phase!=='drag')) {
-                    leftMenuCtx.fillText(softNotice || 'Applying pull…',256,461,462);
+                studioSection(leftMenuCtx,'Stretch falloff',214);
+                const curved=softSettings.falloff==='smooth';
+                drawButton(leftMenuCtx,34,231,215,42,'EVEN',!curved);
+                drawButton(leftMenuCtx,263,231,215,42,'CURVED',curved);
+                if (curved) {
+                    ['TIGHT','BALANCED','BROAD'].forEach((label,i)=>
+                        drawButton(leftMenuCtx,34+i*151,284,142,38,label,softSettings.curveMid===(i+1)/4));
                 }
+                drawSoftCurve(leftMenuCtx,softSettings);
+                leftMenuCtx.textAlign='center';leftMenuCtx.fillStyle=studioPalette.muted;
+                leftMenuCtx.font='700 15px Consolas,monospace';
+                leftMenuCtx.fillText(softNotice || (softStroke && softStroke.phase!=='drag' ?
+                    'Applying pull…' : 'Hold the right trigger to pull. Release to apply.'),256,470,462);
             } else if (activeTool === 'sculpt') {
                 drawButton(leftMenuCtx, 50, 70, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 70, 232, 50, `Radius: ${sculptSize}`, false); drawButton(leftMenuCtx, 382, 70, 80, 50, '[+]', false);
                 drawButton(leftMenuCtx, 50, 140, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 140, 232, 50, `Density: ${sculptDensity}`, false); drawButton(leftMenuCtx, 382, 140, 80, 50, '[+]', false);
@@ -3132,9 +3270,11 @@ if (cy >= 60 && cy <= 90) {
                     softSettings.outer=Math.max(softSettings.inner+1,softSettings.outer);
                 } else if (cy>=142 && cy<=190) {
                     softSettings.outer=Math.max(softSettings.inner+1,Math.min(SOFT_MAX_RADIUS,softSettings.outer+step));
-                } else if (cy>=247 && cy<=293) {
+                } else if (cy>=231 && cy<=273) {
                     if (cx>=34 && cx<=249) softSettings.falloff='linear';
                     if (cx>=263 && cx<=478) softSettings.falloff='smooth';
+                } else if (cy>=284 && cy<=322 && softSettings.falloff==='smooth') {
+                    for(let i=0;i<3;i++) if(cx>=34+i*151 && cx<=176+i*151) softSettings.curveMid=(i+1)/4;
                 }
             } else if (activeTool === 'sculpt') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 130) sculptSize = Math.max(1, sculptSize - 1); if (cx >= 382 && cx <= 462) sculptSize = Math.min(20, sculptSize + 1); }
@@ -7621,202 +7761,305 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         const lastErasedQuatLeft = new THREE.Quaternion();
         let prevGripDist=0;
 
-        const softTip = new THREE.Vector3();
-        const softGridScale = new THREE.Matrix4().makeScale(1/VOXEL_SIZE,1/VOXEL_SIZE,1/VOXEL_SIZE);
-        const softFrameBudget = 2; // milliseconds of optional sculpt work per frame
+        function* rasterSoftPull(s,delta) {
+            // Store originals and destinations in the same sparse, chunk-indexed
+            // plan. Crossing copies and overlapping brushes never edit each other's
+            // intermediate results. The entire plan is validated before any write.
+            const pages=new Map(), sourceBit=0x08000000, stateMask=0x07ffffff;
+            let last=null, destinations=0, work=0;
+            function cellPage(x,y,z) {
+                const cx=x>>5, cy=y>>5, cz=z>>5;
+                if (last && last.x===cx && last.y===cy && last.z===cz) return last;
+                if (cx < -32768 || cx > 32767 || cy < -32768 || cy > 32767 || cz < -32768 || cz > 32767)
+                    throw new RangeError('Pull exceeds the voxel grid. Use a shorter pull.');
+                const key=chunkKey(cx,cy,cz);
+                last=pages.get(key);
+                if (!last) { last={x:cx,y:cy,z:cz,cells:new Map()}; pages.set(key,last); }
+                return last;
+            }
+            function plot(x,y,z,state,priority) {
+                const map=cellPage(x,y,z).cells, i=(x&31)|((y&31)<<5)|((z&31)<<10);
+                const old=map.get(i)||0, previous=old&stateMask;
+                if (!previous && ++destinations>1_000_000)
+                    throw new RangeError('Pull exceeds one million output cells. Use a shorter pull.');
+                const rank=old>>>28;
+                if (!previous || priority>rank || (rank===priority && state<previous))
+                    map.set(i,(old&sourceBit)|(priority<<28)|state);
+            }
+
+            const pos=new Float64Array(SOFT_ROW*SOFT_PLANE*3), grid=new Int32Array(pos.length);
+            const quad=new Float64Array(15), uv=[[0,0],[1,0],[1,1],[0,1],[.5,.5]];
+            const colors=new Uint32Array(4), eps=1e-8;
+            const strain=Math.max(Math.abs(delta.x),Math.abs(delta.y),Math.abs(delta.z));
+            for (const tile of s.tiles) {
+                const {state,weight,coeff}=tile;
+                for (let p=0;p<state.length;p++) {
+                    if (!state[p]) continue;
+                    const k=p*3,h=p*5;
+                    const x=tile.x+p%SOFT_ROW-1,y=tile.y+Math.floor(p/SOFT_ROW)%SOFT_ROW-1,z=tile.z+Math.floor(p/SOFT_PLANE)-1;
+                    const dx=coeff[h]*delta.x+coeff[h+1]*delta.z, dy=coeff[h+4]*delta.y, dz=coeff[h+2]*delta.x+coeff[h+3]*delta.z;
+                    pos[k]=x+dx;pos[k+1]=y+dy;pos[k+2]=z+dz;
+                    const gx=x+softRound(dx), gy=y+softRound(dy), gz=z+softRound(dz);
+                    if (weight[p] && (gx < -1048576 || gx > 1048575 || gy < -1048576 || gy > 1048575 || gz < -1048576 || gz > 1048575))
+                        throw new RangeError('Pull exceeds the voxel grid. Use a shorter pull.');
+                    grid[k]=gx;grid[k+1]=gy;grid[k+2]=gz;
+                }
+                for (const p of tile.owned) {
+                    const k=p*3;
+                    if (weight[p]) {
+                        const x=tile.x+p%SOFT_ROW-1,y=tile.y+Math.floor(p/SOFT_ROW)%SOFT_ROW-1,z=tile.z+Math.floor(p/SOFT_PLANE)-1;
+                        const cells=cellPage(x,y,z).cells, i=(x&31)|((y&31)<<5)|((z&31)<<10);
+                        cells.set(i,(cells.get(i)||0)|sourceBit);
+                        const stationary=grid[k]===x && grid[k+1]===y && grid[k+2]===z;
+                        // Core samples take precedence during compression. A fixed
+                        // seam sample keeps its material when another core lands on it.
+                        const rank=weight[p]===1 ? (stationary?4:3) : (stationary?2:1);
+                        plot(grid[k],grid[k+1],grid[k+2],state[p],rank);
+                    }
+                    for (let axis=0;axis<3;axis++) {
+                        const q=p+softSteps[axis];
+                        if (state[q] && (weight[p] || weight[q])) {
+                            if (Math.abs(grid[k]-grid[3*q])+Math.abs(grid[k+1]-grid[3*q+1])+Math.abs(grid[k+2]-grid[3*q+2])>1)
+                                yield* bond(k,3*q,state[p],state[q]);
+                        }
+                        const a=(axis+1)%3,b=(axis+2)%3, i1=p+softSteps[a],i3=p+softSteps[b],i2=i1+softSteps[b];
+                        if (!state[i1] || !state[i2] || !state[i3] || !(weight[p]||weight[i1]||weight[i2]||weight[i3])) continue;
+                        const step=softSteps[axis];
+                        if (strain<=2*(s.outer-s.inner) && state[p-step]&&state[i1-step]&&state[i2-step]&&state[i3-step] &&
+                            state[p+step]&&state[i1+step]&&state[i2+step]&&state[i3+step]) continue;
+                        let stretch=0;
+                        for(let h=0;h<3;h++) {
+                            const e1=pos[3*i1+h]-pos[k+h]-(h===a?1:0), e3=pos[3*i3+h]-pos[k+h]-(h===b?1:0);
+                            const e2=pos[3*i2+h]-pos[k+h]-(h===a||h===b?1:0);
+                            stretch=Math.max(stretch,Math.abs(e1),Math.abs(e2),Math.abs(e3));
+                        }
+                        if (stretch<.45) continue;
+                        const ids=[p,i1,i2,i3];
+                        for(let h=0;h<3;h++) {
+                            let sum=0;
+                            for(let j=0;j<4;j++) { const v=pos[3*ids[j]+h];quad[j*3+h]=v;sum+=v; }
+                            quad[12+h]=sum*.25;
+                        }
+                        for(let j=0;j<4;j++) colors[j]=state[ids[j]];
+                        // A center fan has no preferred diagonal under reflection.
+                        for(let j=0;j<4;j++) yield* triangle(j,(j+1)&3,4);
+                    }
+                    if ((work+=16)>=256) {work=0;yield;}
+                }
+                yield;
+            }
+            return pages;
+
+            function* bond(k,l,first,second) {
+                let x=grid[k],y=grid[k+1],z=grid[k+2];
+                const ex=grid[l],ey=grid[l+1],ez=grid[l+2],sx=Math.sign(ex-x),sy=Math.sign(ey-y),sz=Math.sign(ez-z);
+                const tx=sx?1/Math.max(eps,Math.abs(pos[l]-pos[k])):Infinity;
+                const ty=sy?1/Math.max(eps,Math.abs(pos[l+1]-pos[k+1])):Infinity;
+                const tz=sz?1/Math.max(eps,Math.abs(pos[l+2]-pos[k+2])):Infinity;
+                let nx=sx?(.5+sx*(x-pos[k]))*tx:Infinity, ny=sy?(.5+sy*(y-pos[k+1]))*ty:Infinity;
+                let nz=sz?(.5+sz*(z-pos[k+2]))*tz:Infinity;
+                const vx=pos[l]-pos[k], vy=pos[l+1]-pos[k+1], vz=pos[l+2]-pos[k+2];
+                const mx=.5*(pos[l]+pos[k]), my=.5*(pos[l+1]+pos[k+1]), mz=.5*(pos[l+2]+pos[k+2]);
+                while(x!==ex || y!==ey || z!==ez) {
+                    const t=Math.min(x===ex?Infinity:nx,y===ey?Infinity:ny,z===ez?Infinity:nz);
+                    const mask=(x!==ex && nx<=t+eps?1:0)|(y!==ey && ny<=t+eps?2:0)|(z!==ez && nz<=t+eps?4:0);
+                    // At an exact grid edge or corner visit all touched cells.
+                    // This keeps thin diagonal bonds connected on both mirror sides.
+                    for(let part=mask;part;part=(part-1)&mask) {
+                        const gx=x+(part&1?sx:0),gy=y+(part&2?sy:0),gz=z+(part&4?sz:0);
+                        if (gx!==ex || gy!==ey || gz!==ez) {
+                            // Classify the cell center, independent of which end of
+                            // this bond is traversed first on a mirrored copy.
+                            const side=(gx-mx)*vx+(gy-my)*vy+(gz-mz)*vz;
+                            plot(gx,gy,gz,Math.abs(side)<eps?Math.min(first,second):side<0?first:second,0);
+                        }
+                    }
+                    if(mask&1){x+=sx;nx+=tx;}if(mask&2){y+=sy;ny+=ty;}if(mask&4){z+=sz;nz+=tz;}
+                    if ((work+=4)>=256){work=0;yield;}
+                }
+            }
+
+            function* triangle(i,j,k) {
+                const ia=3*i, ib=3*j, ic=3*k;
+                const ax=quad[ib]-quad[ia],ay=quad[ib+1]-quad[ia+1],az=quad[ib+2]-quad[ia+2];
+                const bx=quad[ic]-quad[ia],by=quad[ic+1]-quad[ia+1],bz=quad[ic+2]-quad[ia+2];
+                const nx=Math.abs(ay*bz-az*by),ny=Math.abs(az*bx-ax*bz),nz=Math.abs(ax*by-ay*bx);
+                const n=nx>=ny && nx>=nz?0:ny>=nz?1:2, u=(n+1)%3,v=(n+2)%3;
+                const ua=quad[ia+u],ub=quad[ib+u],uc=quad[ic+u],va=quad[ia+v],vb=quad[ib+v],vc=quad[ic+v];
+                const det=(ub-ua)*(vc-va)-(uc-ua)*(vb-va);
+                if(Math.abs(det)<eps) return;
+                // Scan only rows crossed by this triangle, including long diagonal pulls.
+                const vertices=[ia,ib,ic];
+                for(let row=Math.ceil(Math.min(va,vb,vc)-eps);row<=Math.max(va,vb,vc)+eps;row++){
+                    let lo=Infinity,hi=-Infinity;
+                    for(let side=0;side<3;side++){
+                        const m=vertices[side], h=vertices[(side+1)%3],v0=quad[m+v],v1=quad[h+v];
+                        if(row<Math.min(v0,v1)-eps || row>Math.max(v0,v1)+eps) continue;
+                        if(Math.abs(v1-v0)<eps){lo=Math.min(lo,quad[m+u],quad[h+u]);hi=Math.max(hi,quad[m+u],quad[h+u]);}
+                        else {const a=quad[m+u]+(row-v0)/(v1-v0)*(quad[h+u]-quad[m+u]);lo=Math.min(lo,a);hi=Math.max(hi,a);}
+                    }
+                    for(let col=Math.ceil(lo-eps);col<=hi+eps;col++){
+                        const l=((col-ua)*(vc-va)-(row-va)*(uc-ua))/det, m=((ub-ua)*(row-va)-(vb-va)*(col-ua))/det;
+                        const depth=quad[ia+n]+l*(quad[ib+n]-quad[ia+n])+m*(quad[ic+n]-quad[ia+n]);
+                        const su=uv[i][0]+l*(uv[j][0]-uv[i][0])+m*(uv[k][0]-uv[i][0]);
+                        const sv=uv[i][1]+l*(uv[j][1]-uv[i][1])+m*(uv[k][1]-uv[i][1]);
+                        let state=Infinity;
+                        if (su<=.5+eps && sv<=.5+eps) state=Math.min(state,colors[0]);
+                        if (su>=.5-eps && sv<=.5+eps) state=Math.min(state,colors[1]);
+                        if (su>=.5-eps && sv>=.5-eps) state=Math.min(state,colors[2]);
+                        if (su<=.5+eps && sv>=.5-eps) state=Math.min(state,colors[3]);
+                        const first=Math.ceil(depth-.5-eps),last=Math.floor(depth+.5+eps);
+                        for(let d=first;d<=last;d++) plot(n===0?d:n===1?row:col,n===0?col:n===1?d:row,n===0?row:n===1?col:d,state,0);
+                        if (++work>=256){work=0;yield;}
+                    }
+                    if (++work>=256){work=0;yield;}
+                }
+            }
+        }
+
+        const softTip=new THREE.Vector3();
+        const softFrameBudget=2;
 
         function readSoftTip() {
             softTip.set(0,0,-0.05);
-            xrRight.localToWorld(softTip);
-            worldGroup.worldToLocal(softTip);
-            return softTip;
+            xrRight.localToWorld(softTip);worldGroup.worldToLocal(softTip);return softTip;
         }
         function startSoftPull() {
             if (softStroke || !xrRight?.visible) return;
             const tip=readSoftTip();
-            const s=captureSoftStroke(Math.round(tip.x/VOXEL_SIZE),Math.round(tip.y/VOXEL_SIZE),Math.round(tip.z/VOXEL_SIZE));
-            if (!s) return;
-            s.phase='drag';
-            s.startTip=tip.clone();
-            s.clipped=new Set();
-            s.previewBuild=buildSoftPreview(s);
-            s.preview=null;
-            s.finished=new Promise(resolve => { s.resolve=resolve; });
-            softStroke=s;
-            softDelta.value.set(0,0,0);
-            softClipCenter.value.set(s.cx,s.cy,s.cz);
-            softClipRadiusSq.value=s.outer*s.outer;
+            const s={...softSettings,cx:Math.round(tip.x/VOXEL_SIZE),cy:Math.round(tip.y/VOXEL_SIZE),cz:Math.round(tip.z/VOXEL_SIZE),
+                startTip:tip.clone(),syms:activeSymmetries,phase:'drag',tiles:[],clipped:new Map(),preview:null};
+            s.finished=new Promise(resolve=>{s.resolve=resolve;});
+            s.prepare=prepareSoftPull(s);
+            softStroke=s; softDelta.value.set(0,0,0);
         }
-        function sampleSoftMotion(s, tip) {
+        function* prepareSoftPull(s) {
+            if (!(yield* captureSoftTiles(s))) return false;
+            // For each visible guide, use the same combined field as its center voxel.
+            // Only neighboring brush centers can contribute here.
+            const fields=new Map(), wanted=new Map();
+            const copies=yield* softCenters(s.cx,s.cy,s.cz,s.syms,SOFT_GUIDE_LIMIT);
+            for(const c of copies) {
+                const key=(c.x>>3)+','+(c.y>>3)+','+(c.z>>3);
+                if (!wanted.has(key)) wanted.set(key,[]);
+                wanted.get(key).push(c);
+            }
+            for(const tile of s.tiles) {
+                const guides=wanted.get((tile.x>>3)+','+(tile.y>>3)+','+(tile.z>>3));
+                if(!guides) continue;
+                for(const c of guides) {
+                    const axes=new Float32Array(5);
+                    if(softField(s,tile.centers,c.x,c.y,c.z,axes)) fields.set(c.x+','+c.y+','+c.z,axes);
+                }
+            }
+            s.guideFields=fields;guideCache.x=NaN;
+            yield* buildSoftMasks(s);
+            const group=yield* buildSoftPreview(s);
+            s.preview=group;modelGroup.add(group);
+            for(const [region,clip] of s.clipped) for(const mesh of region.meshes) {
+                const m=surfaceMaterial.indexOf(mesh.material);
+                if(m>=0) mesh.material=softClipMaterial(clip,m);
+            }
+            return true;
+        }
+        function sampleSoftMotion(s,tip) {
             softDelta.value.subVectors(tip,s.startTip).multiplyScalar(1/VOXEL_SIZE);
         }
         function releaseSoftPull() {
-            const s=softStroke;
-            if (!s || s.phase!=='drag') return;
-            if (xrRight?.visible) sampleSoftMotion(s,readSoftTip());
-            softDelta.value.round();
-            const {x,y,z}=softDelta.value;
-            if (!x && !y && !z) { closeSoftPull(s); return; }
-            // VTB1 uses signed 16-bit chunk coordinates. Check representability
-            // before any write so the result can be reopened losslessly.
-            const room=s.outer+1;
-            const keySpace=(s.width+Math.abs(x))*(s.width+Math.abs(y))*(s.width+Math.abs(z));
-            if (!Number.isSafeInteger(keySpace) || [[s.cx,x],[s.cy,y],[s.cz,z]].some(([c,d]) =>
-                c+Math.min(d,0)-room < -1048576 || c+Math.max(d,0)+room > 1048575)) {
-                closeSoftPull(s);
-                softFeedback('Pull exceeds the voxel grid. Use a shorter pull.');
-                return;
+            const s=softStroke;if(!s || s.phase!=='drag') return;
+            if(xrRight?.visible) sampleSoftMotion(s,readSoftTip());
+            const v=softDelta.value;v.set(softRound(v.x),softRound(v.y),softRound(v.z));
+            if(!v.x && !v.y && !v.z){closeSoftPull(s);return;}
+            if (!Number.isFinite(v.lengthSq())) {
+                closeSoftPull(s);softFeedback('Pull exceeds the voxel grid. Use a shorter pull.');return;
             }
-            s.phase='bake';
-            s.job=bakeSoftPull(s,x,y,z);
-            leftMenuNeedsUpdate=true;
+            s.phase='bake';s.job=bakeSoftPull(s,v.clone());leftMenuNeedsUpdate=true;
         }
         function softFeedback(message) {
-            softNotice=message;
-            setVRStatus(message);
-            sessionStatus.textContent=message;
-            leftMenuNeedsUpdate=true;
+            softNotice=message;setVRStatus(message);sessionStatus.textContent=message;leftMenuNeedsUpdate=true;
         }
         function closeSoftPull(s) {
-            if (s!==softStroke) return;
+            if(s!==softStroke) return;
             softStroke=null;
-            if (s.handoff) for (const [r,old] of s.handoff) {
-                disposeSurfaces(old);
-                for (const mesh of r.meshes) mesh.visible=true;
-            }
-            for (const region of s.clipped) for (const mesh of region.meshes) {
-                const m=softClipMaterials.indexOf(mesh.material);
-                if (m>=0) mesh.material=surfaceMaterial[m];
-            }
-            if (s.preview) {
-                modelGroup.remove(s.preview);
-                for (const mesh of s.preview.children) mesh.geometry.dispose();
-            }
-            softGuides.visible=false;
-            leftMenuNeedsUpdate=true;
-            s.resolve();
-        }
-        function showSoftPreview(s, group) {
-            s.preview=group;
-            modelGroup.add(group);
-            const {cx,cy,cz,outer}=s;
-            for (let z=(cz-outer)>>7; z<=(cz+outer)>>7; z++) for (let y=(cy-outer)>>7; y<=(cy+outer)>>7; y++) {
-                for (let x=(cx-outer)>>7; x<=(cx+outer)>>7; x++) {
-                    const region=regions.get(x+','+y+','+z);
-                    if (!region) continue;
-                    s.clipped.add(region);
-                    for (const mesh of region.meshes) {
-                        const m=surfaceMaterial.indexOf(mesh.material);
-                        if (m>=0) mesh.material=softClipMaterials[m];
-                    }
+            if(s.handoff) for(const [r,old] of s.handoff){disposeSurfaces(old);for(const mesh of r.meshes)mesh.visible=true;}
+            for(const [r,clip] of s.clipped){
+                for(const mesh of r.meshes){
+                    const m=clip.materials.indexOf(mesh.material);if(m>=0)mesh.material=surfaceMaterial[m];
                 }
+                for(const mat of clip.materials)mat?.dispose();
+                clip.texture?.dispose();
             }
+            if(s.preview){modelGroup.remove(s.preview);for(const mesh of s.preview.children)mesh.geometry.dispose();}
+            guideCache.active=guideCache.syms=null;
+            softDelta.value.set(0,0,0);softGuides.visible=false;leftMenuNeedsUpdate=true;s.resolve();
         }
         function updateSoftGuides() {
             const s=softStroke;
-            if (s?.phase==='drag' && xrRight?.visible) sampleSoftMotion(s,readSoftTip());
-            if (activeTool!=='softSculpt' || isDropperActive || !xrRight?.visible ||
-                (leftMenuHovered && leftMenuMesh.visible) || (colorMenuHovered && colorMenuMesh.visible)) {
-                softGuides.visible=false;
-                return;
-            }
+            if(s?.phase==='drag' && xrRight?.visible) sampleSoftMotion(s,readSoftTip());
+            if(activeTool!=='softSculpt'||isDropperActive||!xrRight?.visible||
+                (leftMenuHovered&&leftMenuMesh.visible)||(colorMenuHovered&&colorMenuMesh.visible)){softGuides.visible=false;return;}
             softGuides.visible=true;
-            if (s) {
-                softOuterGuide.position.set(s.cx,s.cy,s.cz).multiplyScalar(VOXEL_SIZE);
-                softInnerGuide.position.copy(softOuterGuide.position).addScaledVector(softDelta.value,VOXEL_SIZE);
-            } else {
-                softInnerGuide.position.copy(rightTargetLocal);
-                softOuterGuide.position.copy(rightTargetLocal);
-            }
-            const settings=s || softSettings;
-            softInnerGuide.scale.setScalar(settings.inner*VOXEL_SIZE);
-            softOuterGuide.scale.setScalar(settings.outer*VOXEL_SIZE);
+            const x=s?s.cx:Math.round(rightTargetLocal.x/VOXEL_SIZE),y=s?s.cy:Math.round(rightTargetLocal.y/VOXEL_SIZE),z=s?s.cz:Math.round(rightTargetLocal.z/VOXEL_SIZE);
+            refreshSoftGuideCopies(s,x,y,z,s?s.syms:activeSymmetries);
+            const a=guideCache.axes, v=softDelta.value;
+            softOuterGuide.position.set(x,y,z).multiplyScalar(VOXEL_SIZE);
+            softInnerGuide.position.set(x+a[0]*v.x+a[1]*v.z,y+a[4]*v.y,z+a[2]*v.x+a[3]*v.z).multiplyScalar(VOXEL_SIZE);
+            const options=s || softSettings;
+            softInnerGuide.scale.setScalar(options.inner*VOXEL_SIZE);softOuterGuide.scale.setScalar(options.outer*VOXEL_SIZE);
+            softCopyInner.material.uniforms.radius.value=options.inner;softCopyOuter.material.uniforms.radius.value=options.outer;
+            softCopyInner.visible=softCopyOuter.visible=softCopyGeo.instanceCount>0;
         }
-
-        function* bakeSoftPull(s,dx,dy,dz) {
-            const {output,minX,minY,minZ,spanX,spanY,strideZ}=yield* rasterSoftPull(s,dx,dy,dz);
-            const radius=s.outer+1, plane=s.width*s.width;
-            const history=new StrokeBuffer(), tracker=new Map();
-            s.phase='apply';
-            s.history=history;
-            s.tracker=tracker;
-            // The scheduler installs this stroke's history before its first write.
+        function* bakeSoftPull(s,delta) {
+            const pages=yield* rasterSoftPull(s,delta);
+            s.phase='apply';s.history=new StrokeBuffer();s.tracker=new Map();
             yield;
             let batch=0;
-            // Delete only original samples with no destination. Write final cells once.
-            // Exterior occupied cells win any collision, including color and material.
-            for (let i=0; i<s.count; i++) {
-                const p=s.occupied[i];
-                const x=p%s.width-radius, y=Math.floor(p/s.width)%s.width-radius, z=Math.floor(p/plane)-radius;
-                if (!output.has(x-minX+(y-minY)*spanX+(z-minZ)*strideZ)) writeVoxelState(s.cx+x,s.cy+y,s.cz+z,0);
-                if (++batch===96) { batch=0; yield; }
+            for(const page of pages.values()) for(const [local,packed] of page.cells) {
+                const x=page.x*32+(local&31),y=page.y*32+((local>>5)&31),z=page.z*32+(local>>10);
+                if ((packed&0x08000000) || !voxelStateAt(x,y,z)) writeVoxelState(x,y,z,packed&0x07ffffff);
+                if(++batch===96){batch=0;yield;}
             }
-            for (const [key,packed] of output) {
-                const x=key%spanX+minX, y=Math.floor(key/spanX)%spanY+minY, z=Math.floor(key/strideZ)+minZ;
-                const state=packed & 0x07ffffff;
-                if (packed & 0x10000000) {
-                    if (!voxelStateAt(s.cx+x,s.cy+y,s.cz+z)) writeVoxelState(s.cx+x,s.cy+y,s.cz+z,state);
-                } else if (s.base[x+radius+(y+radius)*s.width+(z+radius)*plane]!==state) {
-                    writeVoxelState(s.cx+x,s.cy+y,s.cz+z,state);
-                }
-                if (++batch===96) { batch=0; yield; }
+            if(s.history.count){
+                undoStack.push(s.history);
+                if(undoStack.length>MAX_UNDO_STEPS)spareStrokeBuffer=undoStack.shift();
+                redoStack.length=0;rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
             }
-            if (history.count) {
-                undoStack.push(history);
-                if (undoStack.length>MAX_UNDO_STEPS) spareStrokeBuffer=undoStack.shift();
-                redoStack.length=0;
-                rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
-            }
-            tracker.clear();
+            s.tracker.clear();
         }
-
         function pumpSoftPull() {
-            const s=softStroke;
-            if (!s) return;
-            const deadline=performance.now()+softFrameBudget;
-            if (s.previewBuild) {
-                do {
-                    const part=s.previewBuild.next();
-                    if (part.done) { s.previewBuild=null; showSoftPreview(s,part.value); break; }
-                } while (performance.now()<deadline);
+            const s=softStroke;if(!s)return;
+            if(s.handoff){
+                for(const r of s.handoff.keys()) if(r.drawn<r.revision)return;
+                closeSoftPull(s);return;
             }
-            if (s.preview) {
-                worldGroup.updateWorldMatrix(true,false);
-                softWorldToGrid.value.copy(worldGroup.matrixWorld).invert().premultiply(softGridScale);
-            }
-            if (s.handoff) {
-                for (const r of s.handoff.keys()) if (r.drawn<r.revision) return;
-                closeSoftPull(s);
-                return;
-            }
-            if (!s.job) return;
-            const previous=currentStrokeChanges, previousTracker=currentStrokeVoxelTracker;
+            if(!s.prepare&&!s.job)return;
+            const deadline=performance.now()+softFrameBudget, previous=currentStrokeChanges, previousTracker=currentStrokeVoxelTracker;
             try {
                 do {
-                    currentStrokeChanges=s.history || null;
-                    currentStrokeVoxelTracker=s.tracker || null;
-                    const part=s.job.next();
-                    if (part.done) {
-                        s.job=null;
-                        if (s.history?.count && s.preview) {
-                            // Retain the displayed originals and this preview until
-                            // every edited region has its committed replacement.
-                            s.phase='display';
-                            s.handoff=new Map();
-                            flushDirtyChunks();
-                        } else closeSoftPull(s);
-                        break;
+                    if(s.prepare){
+                        const part=s.prepare.next();
+                        if(part.done){
+                            s.prepare=null;
+                            if(!part.value){closeSoftPull(s);return;}
+                            if(!s.job)return;
+                        }
+                    } else {
+                        currentStrokeChanges=s.history||null;currentStrokeVoxelTracker=s.tracker||null;
+                        const part=s.job.next();
+                        if(part.done){
+                            s.job=null;
+                            if(s.history?.count&&s.preview){s.phase='display';s.handoff=new Map();flushDirtyChunks();}
+                            else closeSoftPull(s);
+                            return;
+                        }
                     }
-                } while (performance.now()<deadline);
-            } catch (error) {
-                currentStrokeChanges=null;
-                s.history?.replay(true);
-                closeSoftPull(s);
-                softFeedback(error instanceof RangeError ? error.message : 'Pull could not be applied. Original voxels restored.');
+                } while(performance.now()<deadline);
+            } catch(error){
+                currentStrokeChanges=null;s.history?.replay(true);closeSoftPull(s);
+                softFeedback(error instanceof RangeError?error.message:'Pull could not be applied. Original voxels restored.');
                 console.warn('Soft Sculpt:',error);
             } finally {
-                currentStrokeChanges=previous;
-                currentStrokeVoxelTracker=previousTracker;
+                currentStrokeChanges=previous;currentStrokeVoxelTracker=previousTracker;
             }
         }
 
