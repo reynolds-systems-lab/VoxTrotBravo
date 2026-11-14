@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.14
+    VoxTrotBravo v4.15
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.14</title>
+    <title>VoxTrotBravo v4.15</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -55,20 +55,20 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.14</h2>
+        <h2>VoxTrotBravo v4.15</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.14</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.15</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
                 <div class="command"><b>B · Right</b><span>Material and color controls</span></div>
                 <div class="command"><b>X · Left</b><span>Tool index · press X once to end an active Point Sheet</span></div>
                 <div class="command"><b>Y · Left</b><span>Studio / symmetry / arrays / files</span></div>
-                <div class="command"><b>Triggers</b><span>Right to draw/select · left to erase/drop · hold left in Line to pin its start</span></div>
+                <div class="command"><b>Triggers</b><span>Right to draw/select or pull in Soft Sculpt · left to erase/drop or pin a line start</span></div>
                 <div class="command"><b>Thumbsticks</b><span>Click for hue or saturation · horizontal adjusts it · vertical adjusts lightness</span></div>
                 <div class="command"><b>Grips</b><span>Move, scale and rotate the world</span></div>
             </div>
@@ -250,6 +250,134 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             };
         }
 
+        // Build only occupied destinations. Each yield bounds main-thread work even
+        // when one original bond spans a long distance on release.
+        function* rasterSoftPull(s, dx, dy, dz) {
+            const {outer, base, weights, occupied, width} = s;
+            const radius = outer + 1, plane = width * width;
+            const strides = [1, width, plane];
+            const output = new Map();
+            const minX = -radius + Math.min(dx, 0), minY = -radius + Math.min(dy, 0), minZ = -radius + Math.min(dz, 0);
+            const spanX = width + Math.abs(dx), spanY = width + Math.abs(dy), strideZ = spanX * spanY;
+            const radiusSq = outer * outer, strain = Math.max(Math.abs(dx),Math.abs(dy),Math.abs(dz));
+            let budget = 0;
+
+            for (let i = 0; i < s.total; i++) {
+                const p = occupied[i], weight = weights[p], state = base[p];
+                const ax = p % width - radius, ay = Math.floor(p / width) % width - radius, az = Math.floor(p / plane) - radius;
+                const px = ax + weight * dx, py = ay + weight * dy, pz = az + weight * dz;
+                const ix = Math.round(px), iy = Math.round(py), iz = Math.round(pz);
+                // In a compression, rigid core samples win over the shell and infill.
+                if (weight) plot(ix, iy, iz, state, weight === 1 ? 2 : 1);
+                for (let face = 0; weight > 0 && face < 6; face++) {
+                    const axis = face >> 1, sign = (face & 1) ? 1 : -1;
+                    const n = p + sign * strides[axis];
+                    if (!base[n] || (sign < 0 && weights[n] > 0)) continue;
+                    const w = weights[n];
+                    const qx = ax + (axis === 0 ? sign : 0) + w * dx;
+                    const qy = ay + (axis === 1 ? sign : 0) + w * dy;
+                    const qz = az + (axis === 2 ? sign : 0) + w * dz;
+                    const ex = Math.round(qx), ey = Math.round(qy), ez = Math.round(qz);
+                    let x = ix, y = iy, z = iz;
+                    if (Math.abs(ex-x) + Math.abs(ey-y) + Math.abs(ez-z) <= 1) continue;
+                    const sx = Math.sign(ex-x), sy = Math.sign(ey-y), sz = Math.sign(ez-z);
+                    const tx = sx ? 1/Math.abs(qx-px) : Infinity;
+                    const ty = sy ? 1/Math.abs(qy-py) : Infinity;
+                    const tz = sz ? 1/Math.abs(qz-pz) : Infinity;
+                    let nx = sx ? (0.5 + sx * (x-px)) * tx : Infinity;
+                    let ny = sy ? (0.5 + sy * (y-py)) * ty : Infinity;
+                    let nz = sz ? (0.5 + sz * (z-pz)) * tz : Infinity;
+                    // Cross one grid face at a time, even on a diagonal. Only bonds
+                    // that existed before the press can add material between cells.
+                    while (x !== ex || y !== ey || z !== ez) {
+                        const a = x === ex ? Infinity : nx, b = y === ey ? Infinity : ny, c = z === ez ? Infinity : nz;
+                        let t;
+                        if (a <= b && a <= c) { t = a; x += sx; nx += tx; }
+                        else if (b <= c) { t = b; y += sy; ny += ty; }
+                        else { t = c; z += sz; nz += tz; }
+                        if (x !== ex || y !== ey || z !== ez) plot(x,y,z, t < 0.5 ? state : base[n], 0);
+                        if (++budget >= 256) { budget = 0; yield; }
+                    }
+                }
+                // Stretch a cell face as an area, too. Its four vertices must all
+                // exist in the original grid, so holes and disconnected sheets stay open.
+                // Bonds alone would leave holes inside a sheet pulled across its plane.
+                for (let normal=0; normal<3; normal++) {
+                    const a=(normal+1)%3, b=(normal+2)%3;
+                    if ((a===0 || b===0) && ax===radius || (a===1 || b===1) && ay===radius ||
+                        (a===2 || b===2) && az===radius) continue;
+                    const p1=p+strides[a], p2=p+strides[b], p3=p1+strides[b];
+                    if (!base[p1] || !base[p2] || !base[p3] || !(weight || weights[p1] || weights[p2] || weights[p3])) continue;
+                    if (needsFaceFill(p,p1,p2,p3,normal)) yield* fillPatch(p,p1,p2,p3,ax,ay,az,a,b);
+                }
+                if ((budget += 12) >= 256) { budget = 0; yield; }
+            }
+            return {output, minX, minY, minZ, spanX, spanY, strideZ};
+
+            function needsFaceFill(p0,p1,p2,p3,normal) {
+                // Under an ordinary pull the stretched interior is covered by its
+                // six-neighbor bonds. Spend area samples on exposed sheets and
+                // silhouettes. Extreme strain also gets interior area samples.
+                if (strain>2*(s.outer-s.inner)) return true;
+                const step=strides[normal];
+                return !(base[p0+step] && base[p1+step] && base[p2+step] && base[p3+step] &&
+                         base[p0-step] && base[p1-step] && base[p2-step] && base[p3-step]);
+            }
+
+            function* fillPatch(p0,p1,p2,p3,x,y,z,a,b) {
+                const w0=weights[p0], w1=weights[p1], w2=weights[p2], w3=weights[p3];
+                const spread=Math.max(w0,w1,w2,w3)-Math.min(w0,w1,w2,w3);
+                if (spread*strain<0.5) return;
+                // Slice across equal-weight contours. Translation cancels along
+                // each contour. This costs O(pull length) rather than sampling a
+                // dense 2-D grid with O(pull length squared) work per source face.
+                yield* triangle(p0,p1,p3,0,0,1,0,1,1);
+                yield* triangle(p0,p3,p2,0,0,1,1,0,1);
+
+                function* triangle(i0,i1,i2,u0,v0,u1,v1,u2,v2) {
+                    let lo=weights[i0], mid=weights[i1], hi=weights[i2];
+                    if (lo>mid) { [lo,mid]=[mid,lo]; [u0,u1]=[u1,u0]; [v0,v1]=[v1,v0]; }
+                    if (mid>hi) { [mid,hi]=[hi,mid]; [u1,u2]=[u2,u1]; [v1,v2]=[v2,v1]; }
+                    if (lo>mid) { [lo,mid]=[mid,lo]; [u0,u1]=[u1,u0]; [v0,v1]=[v1,v0]; }
+                    if (hi===lo) return;
+                    const slices=Math.ceil(2*(1+strain*(hi-lo)));
+                    for (let j=0; j<=slices; j++) {
+                        const t=j/slices, w=lo+(hi-lo)*t, lu=u0+(u2-u0)*t, lv=v0+(v2-v0)*t;
+                        let ru,rv;
+                        if (w<mid || mid===hi) {
+                            const k=mid===lo ? 0 : (w-lo)/(mid-lo);
+                            ru=u0+(u1-u0)*k; rv=v0+(v1-v0)*k;
+                        } else {
+                            const k=(w-mid)/(hi-mid);
+                            ru=u1+(u2-u1)*k; rv=v1+(v2-v1)*k;
+                        }
+                        const wx=x+dx*w, wy=y+dy*w, wz=z+dz*w;
+                        // A contour fits inside one original unit quad.
+                        for (let k=0; k<=2; k++) {
+                            const u=lu+(ru-lu)*.5*k, v=lv+(rv-lv)*.5*k;
+                            plot(Math.round(wx+(a===0?u:b===0?v:0)),Math.round(wy+(a===1?u:b===1?v:0)),
+                                Math.round(wz+(a===2?u:b===2?v:0)),base[v<.5?(u<.5?p0:p1):(u<.5?p2:p3)],0);
+                        }
+                        if ((budget+=3)>=256) { budget=0; yield; }
+                    }
+                }
+            }
+
+            function plot(x,y,z,state,priority) {
+                const key = x-minX + (y-minY)*spanX + (z-minZ)*strideZ;
+                const outside = x*x + y*y + z*z >= radiusSq;
+                // A destination outside the original sphere may fill empty space,
+                // never replace an existing stationary voxel there.
+                const packed = state | (outside ? 0x10000000 : 0) | (priority << 29);
+                const existing = output.get(key);
+                if (existing === undefined) {
+                    // Before writing, bound transient destination and undo storage on exceptionally long pulls.
+                    if (output.size >= 1_000_000) throw new RangeError('Pull exceeds one million output cells. Use a shorter pull.');
+                    output.set(key,packed);
+                } else if ((existing >>> 29) < priority) output.set(key,packed);
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', () => {
 
         // Workaround for a Chromium + Quest Link WebXR Layers freeze.
@@ -346,6 +474,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             {id:'triangle',name:'Cone / Pyramid',kind:'Shape'},
             {id:'icosahedron',name:'Platonic',kind:'Shape'},
             {id:'select',name:'Select / Transform',kind:'Edit'},
+            {id:'softSculpt',name:'Soft Sculpt',kind:'Edit'},
             {id:'bouncy',name:'Particle Brush',kind:'Draw'},
             {id:'torus',name:'Torus / Arch',kind:'Shape'}
         ];
@@ -374,6 +503,18 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 	let brushPressureMode = false; // New: optional pressure mode
         let rightTriggerValue = 0; // New: tracking trigger pressure
         let leftTriggerValue = 0; // New: tracking trigger pressure 
+
+        const SOFT_MAX_RADIUS = 20;
+        const softSettings = {inner: 3, outer: 8, falloff: 'linear'};
+        let softStroke = null;
+        let softRightPress = false;
+        let softNotice = '';
+        function restoreSoftSettings(saved) {
+            const radius = (v, fallback) => Number.isInteger(v) ? Math.max(1, Math.min(SOFT_MAX_RADIUS, v)) : fallback;
+            softSettings.inner = Math.min(SOFT_MAX_RADIUS - 1, radius(saved?.inner, 3));
+            softSettings.outer = Math.max(softSettings.inner + 1, radius(saved?.outer, 8));
+            softSettings.falloff = saved?.falloff === 'smooth' ? 'smooth' : 'linear';
+        }
 
         // Spray Brush config
         let sculptSize = 3;
@@ -1121,6 +1262,208 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             material.customProgramCacheKey = () => 'vtb-surface-' + mat;
             return material;
         });
+        // Clip individual original voxel centers even inside a large merged face.
+        // Unaffected regions keep their normal shaders. modelMatrix is specific to
+        // the region; its origin is converted back to the editable voxel grid.
+        const softClipCenter = {value: new THREE.Vector3()};
+        const softClipRadiusSq = {value: 0};
+        const softWorldToGrid = {value: new THREE.Matrix4()};
+        const softDelta = {value: new THREE.Vector3()};
+        const softClipMaterials = surfaceMaterial.map((original, m) => {
+            const material = original.clone();
+            material.onBeforeCompile = shader => {
+                original.onBeforeCompile(shader);
+                shader.uniforms.softCenter = softClipCenter;
+                shader.uniforms.softRadiusSq = softClipRadiusSq;
+                shader.uniforms.softWorldToGrid = softWorldToGrid;
+                shader.vertexShader = 'uniform mat4 softWorldToGrid; uniform vec3 softCenter; varying vec3 softCell;\n' +
+                    shader.vertexShader.replace('vec3 transformed = surfacePosition();',
+                        'vec3 transformed = surfacePosition(); softCell = (floor((softWorldToGrid * modelMatrix[3]).xyz + 0.5) - softCenter) + transformed - surfaceNormal()*0.01;');
+                shader.fragmentShader = 'uniform float softRadiusSq; varying vec3 softCell;\n' +
+                    shader.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+                        vec3 d = floor(softCell + 0.5);
+                        if (dot(d,d) < softRadiusSq) discard;`);
+            };
+            material.customProgramCacheKey = () => 'vtb-soft-clip-' + m;
+            return material;
+        });
+        const softPreviewMaterials = voxelMaterials.map((original, m) => {
+            const material = original.clone();
+            material.vertexColors = true;
+            if ('flatShading' in material) material.flatShading=true;
+            material.side = THREE.DoubleSide;
+            material.forceSinglePass = true;
+            material.onBeforeCompile = shader => {
+                if (m === 2) applyNeonFace(shader, 'uv - vec2(0.5)');
+                shader.uniforms.softDelta = softDelta;
+                shader.vertexShader = 'attribute float softWeight; uniform vec3 softDelta;\n' +
+                    shader.vertexShader.replace('#include <begin_vertex>',
+                        '#include <begin_vertex>\ntransformed += softDelta * softWeight;');
+            };
+            material.customProgramCacheKey = () => 'vtb-soft-preview-' + m;
+            return material;
+        });
+
+        const softGuides = new THREE.Group();
+        const guidePoints = [];
+        for (let axis=0; axis<3; axis++) for (let i=0; i<48; i++) {
+            for (let j=i; j<=i+1; j++) {
+                const a=j*Math.PI/24, u=Math.cos(a), v=Math.sin(a);
+                if (axis===0) guidePoints.push(0,u,v);
+                else if (axis===1) guidePoints.push(v,0,u);
+                else guidePoints.push(u,v,0);
+            }
+        }
+        const softGuideGeo = new THREE.BufferGeometry();
+        softGuideGeo.setAttribute('position', new THREE.Float32BufferAttribute(guidePoints,3));
+        function softGuide(color, opacity) {
+            const lines = new THREE.LineSegments(softGuideGeo, new THREE.LineBasicMaterial({color, transparent:true, opacity, depthTest:false, depthWrite:false}));
+            lines.renderOrder = 5;
+            softGuides.add(lines);
+            return lines;
+        }
+        const softInnerGuide = softGuide(0xffb260, .90);
+        const softOuterGuide = softGuide(0x69dfdf, .52);
+        softGuides.visible = false;
+        worldGroup.add(softGuides);
+
+        function softWeight(distance, s) {
+            const t = Math.max(0, Math.min(1, (s.outer-distance)/(s.outer-s.inner)));
+            return s.falloff === 'smooth' ? t*t*(3-2*t) : t;
+        }
+
+        // Snapshot a padded brush-local lattice once. Sparse chunks stream their
+        // occupied slots. In dense chunks, read just the overlap with the brush.
+        function captureSoftStroke(cx, cy, cz) {
+            const {inner, outer, falloff} = softSettings;
+            const radius = outer+1, width = 2*radius+1, plane = width*width, volume = width*plane;
+            const base = new Uint32Array(volume), weights = new Float32Array(volume), occupied = new Uint32Array(volume);
+            const minX=cx-radius, minY=cy-radius, minZ=cz-radius;
+            let count=0, hasCore=false;
+            function remember(x,y,z,state) {
+                const p=x+y*width+z*plane;
+                if (!base[p]) occupied[count++]=p;
+                base[p]=state;
+            }
+            for (let cz0=minZ>>5; cz0<=(cz+radius)>>5; cz0++) for (let cy0=minY>>5; cy0<=(cy+radius)>>5; cy0++) {
+                for (let cx0=minX>>5; cx0<=(cx+radius)>>5; cx0++) {
+                    const chunk = getChunkFast(cx0,cy0,cz0);
+                    if (!chunk) continue;
+                    const ox=cx0*32-minX, oy=cy0*32-minY, oz=cz0*32-minZ;
+                    const x0=Math.max(0,-ox), x1=Math.min(31,width-1-ox);
+                    const y0=Math.max(0,-oy), y1=Math.min(31,width-1-oy);
+                    const z0=Math.max(0,-oz), z1=Math.min(31,width-1-oz);
+                    const extent=(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+                    for (let m=3; m>=0; m--) {
+                        const layer=chunk.layers[m];
+                        if (!layer?.count) continue;
+                        const tag=(m+1)<<24;
+                        if (layer.count < extent*3) {
+                            for (let i=0; i<layer.count; i++) {
+                                const p=layer.indexToLocal[i], x=p&31, y=(p>>5)&31, z=p>>10;
+                                if (x<x0 || x>x1 || y<y0 || y>y1 || z<z0 || z>z1) continue;
+                                remember(ox+x,oy+y,oz+z,tag | readRGB(layer.colors,i*3));
+                            }
+                        } else {
+                            for (let z=z0; z<=z1; z++) for (let y=y0; y<=y1; y++) {
+                                const local=(y<<5)|(z<<10);
+                                for (let x=x0; x<=x1; x++) {
+                                    const i=layer.indexOf(local+x);
+                                    if (i!==65535) remember(ox+x,oy+y,oz+z,tag | readRGB(layer.colors,i*3));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let moving=0;
+            for (let i=0; i<count; i++) {
+                const p=occupied[i], x=p%width-radius, y=Math.floor(p/width)%width-radius, z=Math.floor(p/plane)-radius;
+                const d2=x*x+y*y+z*z;
+                if (d2>=outer*outer) continue;
+                weights[p]=softWeight(Math.sqrt(d2),softSettings);
+                if (d2<=inner*inner) hasCore=true;
+                // Keep moving cells first and the occupied stationary halo after
+                // them. Infill can then visit each original grid face only once.
+                occupied[i]=occupied[moving];
+                occupied[moving++]=p;
+            }
+            return hasCore ? {cx,cy,cz,inner,outer,falloff,width,base,weights,occupied,count:moving,total:count} : null;
+        }
+
+        function* buildSoftPreview(s) {
+            const {width, outer, base, occupied, count}=s, plane=width*width, radius=outer+1;
+            const strides=[1,width,plane], corners=[0,1,width,width+1,plane,plane+1,plane+width,plane+width+1];
+            const counts=[0,0,0,0], faces=new Uint8Array(count);
+            for (let i=0; i<count; i++) {
+                const p=occupied[i], m=(base[p]>>>24)-1;
+                for (let f=0; f<6; f++) {
+                    const neighbor=base[p+(f&1 ? 1 : -1)*strides[f>>1]]>>>24;
+                    if (!neighbor || (neighbor===2 && m!==1)) { faces[i] |= 1<<f; counts[m]++; }
+                }
+                if ((i&255)===255) yield;
+            }
+            const buffers=counts.map(n => n ? {pos:new Float32Array(n*12), norm:new Int8Array(n*12),
+                rgb:new Uint8Array(n*12), weight:new Float32Array(n*4), uv:new Uint8Array(n*8),
+                index: n*4>65535 ? new Uint32Array(n*6) : new Uint16Array(n*6), face:0} : null);
+            const du=[0,1,1,0], dv=[0,0,1,1], vertexWeights=new Float32Array(base.length).fill(-1);
+            for (let i=0; i<count; i++) {
+                if ((i&63)===63) yield;
+                if (!faces[i]) continue;
+                const p=occupied[i], state=base[p], b=buffers[(state>>>24)-1];
+                const x=p%width-radius, y=Math.floor(p/width)%width-radius, z=Math.floor(p/plane)-radius;
+                for (let f=0; f<6; f++) if (faces[i] & (1<<f)) {
+                    const axis=f>>1, sign=(f&1)?1:-1, start=4*b.face;
+                    for (let j=0; j<4; j++) {
+                        const u=(du[j]-.5)*sign, v=dv[j]-.5;
+                        const vx=x+(axis===0?sign*.5:axis===1?v:u);
+                        const vy=y+(axis===0?u:axis===1?sign*.5:v);
+                        const vz=z+(axis===0?v:axis===1?u:sign*.5);
+                        const vi=start+j, k=vi*3;
+                        b.pos[k]=vx; b.pos[k+1]=vy; b.pos[k+2]=vz;
+                        b.norm[k+axis]=sign;
+                        b.rgb[k]=state; b.rgb[k+1]=state>>>8; b.rgb[k+2]=state>>>16;
+                        b.uv[2*vi]=du[j]; b.uv[2*vi+1]=dv[j];
+                        // Shared corners get a single displacement. Corners shared
+                        // with a stationary cell stay welded to the original surface.
+                        const corner=Math.floor(vx)+radius+(Math.floor(vy)+radius)*width+(Math.floor(vz)+radius)*plane;
+                        if (vertexWeights[corner]<0) {
+                            let w=softWeight(Math.sqrt(vx*vx+vy*vy+vz*vz),s);
+                            for (const offset of corners) {
+                                const q=corner+offset;
+                                if (!base[q]) continue;
+                                if (s.weights[q]===0) { w=0; break; }
+                                if (s.weights[q]===1) w=1;
+                            }
+                            vertexWeights[corner]=w;
+                        }
+                        b.weight[vi]=vertexWeights[corner];
+                    }
+                    const k=b.face++*6;
+                    b.index[k]=start; b.index[k+1]=start+1; b.index[k+2]=start+2;
+                    b.index[k+3]=start; b.index[k+4]=start+2; b.index[k+5]=start+3;
+                }
+            }
+            const group=new THREE.Group();
+            group.position.set(s.cx,s.cy,s.cz).multiplyScalar(VOXEL_SIZE);
+            group.scale.setScalar(VOXEL_SIZE);
+            for (let m=0; m<4; m++) {
+                const b=buffers[m];
+                if (!b) continue;
+                const g=new THREE.BufferGeometry();
+                g.setIndex(new THREE.BufferAttribute(b.index,1));
+                g.setAttribute('position',new THREE.BufferAttribute(b.pos,3));
+                g.setAttribute('normal',new THREE.BufferAttribute(b.norm,3));
+                g.setAttribute('color',new THREE.BufferAttribute(b.rgb,3,true));
+                g.setAttribute('uv',new THREE.BufferAttribute(b.uv,2));
+                g.setAttribute('softWeight',new THREE.BufferAttribute(b.weight,1));
+                const mesh=new THREE.Mesh(g,softPreviewMaterials[m]);
+                mesh.frustumCulled=false;
+                group.add(mesh);
+            }
+            return group;
+        }
+
         function registerChunk(chunk) {
             const x = Math.floor(chunk.cx / 4), y = Math.floor(chunk.cy / 4), z = Math.floor(chunk.cz / 4);
             const key = x + ',' + y + ',' + z;
@@ -1166,6 +1509,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 }
             }
             for (const r of touchedRegions) {
+                if (softStroke?.handoff && !softStroke.handoff.has(r)) {
+                    softStroke.handoff.set(r,r.meshes);
+                    r.meshes=[];
+                }
                 r.count = 0;
                 for (const c of r.chunks) for (const l of c.layers) if (l) r.count += l.count;
                 r.revision++;
@@ -1235,10 +1582,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             const replacement = [];
             for (let m = 0; m < batches.length; m++) {
-                if (batches[m]?.length) replacement.push(surfaceMesh(r, batches[m], surfaceMaterial[m]));
+                if (batches[m]?.length) replacement.push(surfaceMesh(r, batches[m], softStroke?.clipped.has(r) && !softStroke.handoff?.has(r) ? softClipMaterials[m] : surfaceMaterial[m]));
             }
             disposeSurfaces(r.meshes);
-            for (const mesh of replacement) modelGroup.add(mesh);
+            for (const mesh of replacement) {
+                mesh.visible=!softStroke?.handoff?.has(r);
+                modelGroup.add(mesh);
+            }
             r.meshes = replacement; r.level = job.level; r.drawn = job.revision;
             if (r.drawn === r.revision && r.level === r.target) pendingSurfaces.delete(r);
             else pendingSurfaces.add(r);
@@ -1336,12 +1686,12 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             } finally { URL.revokeObjectURL(url); }
         }
         function pumpSurfaces() {
-            if (surfaceJob || !pendingSurfaces.size) return;
+            if (surfaceJob || !pendingSurfaces.size || softStroke?.phase==='apply') return;
             let next = null, best = Infinity;
             for (const r of pendingSurfaces) {
                 // Display edits first, then fill visible regions, then refine them.
                 const edited = r.drawn >= 0 && r.drawn !== r.revision;
-                const rank = (r.visible ? 0 : 4) + (edited ? 0 : r.level < 0 ? 1 : 2);
+                const rank = softStroke?.handoff?.has(r) && r.drawn<r.revision ? -1 : (r.visible ? 0 : 4) + (edited ? 0 : r.level < 0 ? 1 : 2);
                 const score = rank * 1e8 + Math.min(r.depth, 1e7);
                 if (score < best) { best = score; next = r; }
             }
@@ -2335,7 +2685,8 @@ function updatePlanePreview(start, end, isPainting) {
             const activeInfo=studioTools.find(item=>item.id===activeTool);
             studioHeader(leftMenuCtx,activeInfo?.name || activeTool,'A / TOOL OPTIONS');
             leftMenuCtx.fillStyle=studioPalette.muted;leftMenuCtx.textAlign='center';leftMenuCtx.font='11px system-ui,sans-serif';
-            if (inPointSheet()) leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED   /   X: END SHEET' : 'L TRIGGER: PIN   /   X: END SHEET',256,503);
+            if (activeTool==='softSculpt') leftMenuCtx.fillText('RADII IN VOXELS',256,503);
+            else if (inPointSheet()) leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED   /   X: END SHEET' : 'L TRIGGER: PIN   /   X: END SHEET',256,503);
             else if (activeTool === 'line') leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED' : 'HOLD LEFT TRIGGER TO PIN START',256,503);
             else if(!(activeTool==='select'&&hasSelection&&transformMode==='copy')) leftMenuCtx.fillText('X TO CHANGE TOOLS / B FOR COLORS',256,503);
         if (activeTool === 'brush') {
@@ -2429,6 +2780,23 @@ function updatePlanePreview(start, end, isPainting) {
                     drawButton(leftMenuCtx, 50, 395, 80, 45, '[-]', false);
                     drawButton(leftMenuCtx, 140, 395, 232, 45, `Radius: ${strokeSettings.paint.size}`, false);
                     drawButton(leftMenuCtx, 382, 395, 80, 45, '[+]', false);
+                }
+            } else if (activeTool === 'softSculpt') {
+                for (const [y,label,radius] of [[75,'Grab radius',softSettings.inner],[142,'Outer radius',softSettings.outer]]) {
+                    drawButton(leftMenuCtx,34,y,65,48,'−',false);
+                    drawButton(leftMenuCtx,110,y,292,48,label+'  '+radius,false);
+                    drawButton(leftMenuCtx,413,y,65,48,'+',false);
+                }
+                studioSection(leftMenuCtx,'Stretch falloff',225);
+                drawButton(leftMenuCtx,34,247,215,46,'EVEN',softSettings.falloff==='linear');
+                drawButton(leftMenuCtx,263,247,215,46,'EASED',softSettings.falloff==='smooth');
+                leftMenuCtx.textAlign='center'; leftMenuCtx.fillStyle=studioPalette.muted;
+                leftMenuCtx.font='700 16px Consolas,monospace';
+                leftMenuCtx.fillText('Hold the right trigger and pull.',256,340);
+                leftMenuCtx.fillText('Amber moves. Teal marks the fixed boundary.',256,374,462);
+                leftMenuCtx.fillText('Release to fill the stretch.',256,408);
+                if (softNotice || (softStroke && softStroke.phase!=='drag')) {
+                    leftMenuCtx.fillText(softNotice || 'Applying pull…',256,461,462);
                 }
             } else if (activeTool === 'sculpt') {
                 drawButton(leftMenuCtx, 50, 70, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 70, 232, 50, `Radius: ${sculptSize}`, false); drawButton(leftMenuCtx, 382, 70, 80, 50, '[+]', false);
@@ -2756,6 +3124,17 @@ if (cy >= 60 && cy <= 90) {
                         if (cx >= 50 && cx <= 130) strokeSettings.paint.size = Math.max(1, strokeSettings.paint.size - 1);
                         if (cx >= 382 && cx <= 462) strokeSettings.paint.size = Math.min(20, strokeSettings.paint.size + 1);
                     }
+                }
+            } else if (activeTool === 'softSculpt') {
+                const step=cx>=34 && cx<=99 ? -1 : cx>=413 && cx<=478 ? 1 : 0;
+                if (cy>=75 && cy<=123) {
+                    softSettings.inner=Math.max(1,Math.min(SOFT_MAX_RADIUS-1,softSettings.inner+step));
+                    softSettings.outer=Math.max(softSettings.inner+1,softSettings.outer);
+                } else if (cy>=142 && cy<=190) {
+                    softSettings.outer=Math.max(softSettings.inner+1,Math.min(SOFT_MAX_RADIUS,softSettings.outer+step));
+                } else if (cy>=247 && cy<=293) {
+                    if (cx>=34 && cx<=249) softSettings.falloff='linear';
+                    if (cx>=263 && cx<=478) softSettings.falloff='smooth';
                 }
             } else if (activeTool === 'sculpt') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 130) sculptSize = Math.max(1, sculptSize - 1); if (cx >= 382 && cx <= 462) sculptSize = Math.min(20, sculptSize + 1); }
@@ -3196,8 +3575,8 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        // Three navigation groups: tool count unchanged, but selection is now task-oriented.
-        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select']};
+        // Tool groups are shared by the VR index and desktop drawer.
+        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select','softSculpt']};
         let toolMenuPage='mark';
         const lastToolByPage = {mark: 'brush', build: 'plane', edit: 'select'};
         const recentToolIds=['brush'];
@@ -3248,16 +3627,17 @@ if (cy >= 60 && cy <= 90) {
                 toolMenuButton(20+i*160,56,152,50,label,toolMenuPage===page,()=>setToolMenuPage(page));
             });
             rightMenuCtx.fillStyle=studioPalette.muted;rightMenuCtx.font='700 12px Consolas,monospace';rightMenuCtx.textAlign='left';
-            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / UNDO / RECENT'})[toolMenuPage],24,126);
+            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / SOFT SCULPT / HISTORY'})[toolMenuPage],24,126);
             if(toolMenuPage==='edit'){
-                toolMenuButton(26,149,460,66,'SELECT / TRANSFORM',activeTool==='select',()=>activateStudioTool('select'));
+                toolMenuButton(26,149,219,66,'SELECT / TRANSFORM',activeTool==='select',()=>activateStudioTool('select'));
+                toolMenuButton(266,149,220,66,'SOFT SCULPT',activeTool==='softSculpt',()=>activateStudioTool('softSculpt'));
                 studioSection(rightMenuCtx,'UNDO / REDO',248);
                 toolMenuButton(26,270,219,62,`UNDO (${undoStack.length})`,false,()=>{performUndo();rightMenuNeedsUpdate=true;});
                 toolMenuButton(266,270,220,62,`REDO (${redoStack.length})`,false,()=>{performRedo();rightMenuNeedsUpdate=true;});
                 studioSection(rightMenuCtx,'ROTATION STEP',363);
                 [1,5,15].forEach((step,i)=>toolMenuButton(26+i*157,384,146,55,`${step}°`,rotationSnapStep===step,()=>setRotationSnapStep(step)));
                 studioSection(rightMenuCtx,'RECENT TOOLS',481);
-                recentToolIds.filter(id=>id!=='select').slice(0,3).forEach((id,i)=>{
+                recentToolIds.filter(id=>!toolMenuGroups.edit.includes(id)).slice(0,3).forEach((id,i)=>{
                     const t=studioTools.find(t=>t.id===id);
                     toolMenuButton(26+i*157,505,146,44,(t?.name||id).toUpperCase(),activeTool===id,()=>activateStudioTool(id));
                 });
@@ -3280,6 +3660,12 @@ if (cy >= 60 && cy <= 90) {
         function activateStudioTool(toolId){
             if(toolId === activeTool) return;
             if(!studioTools.some(t=>t.id===toolId))return;
+            if (softStroke?.phase==='drag') closeSoftPull(softStroke);
+            if (toolId==='softSculpt') {
+                if (isDrawing) onSelectEnd.call(xrRight);
+                if (isErasing) onSelectEnd.call(xrLeft);
+            }
+            softGuides.visible=false;
             if(hasSelection)applySelection();
             isPreviewingExtrude=isPreviewingBox=isPreviewingSphere=isPreviewingPlane=isPreviewingTriangle=isPreviewingCylinder=isPreviewingTorus=isPreviewingIcosahedron=false;
             hideAllPreviews();bucketPreviewMesh.visible=linePreviewMesh.visible=false;
@@ -3838,6 +4224,8 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
+            if (softStroke?.phase==='drag') releaseSoftPull();
+            if (softStroke) await softStroke.finished;
             const isMesh = exportMode === 'mesh';
             const baseName = (vrFileName || 'voxtrot').replace(/\.vtb$/i, '');
             const fileName = isMesh ? `${baseName}_mesh.obj` : `${baseName}.obj`;
@@ -4029,6 +4417,8 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function saveToVTB(customName = null) {
+            if (softStroke?.phase==='drag') releaseSoftPull();
+            if (softStroke) await softStroke.finished;
             const saveBtn = document.getElementById('save-button-overlay');
             const origText = saveBtn ? saveBtn.innerText : 'Save .VTB';
             if (saveBtn) saveBtn.innerText = 'Saving...';
@@ -4063,7 +4453,7 @@ if (cy >= 60 && cy <= 90) {
                     gc: [gridCopyX, gridCopyXSpace, gridCopyXCopies, gridCopyY, gridCopyYSpace, gridCopyYCopies, gridCopyZ, gridCopyZSpace, gridCopyZCopies],
                     tl: {
                         activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
-                        strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
+                        softSculpt: softSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
                         bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
                         sphereMode, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
                         torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
@@ -4300,6 +4690,9 @@ if (cy >= 60 && cy <= 90) {
                 const meta = JSON.parse(metaJson);
 
                 validateChunkRecords(payload, view, ptr);
+                if (softStroke?.phase==='drag') closeSoftPull(softStroke);
+                else if (softStroke) await softStroke.finished;
+                softNotice='';
                 // 1. Clear active selection, undo/redo stacks, and dispose existing GPU chunk meshes
                 if (hasSelection) cancelSelection();
                 hideAllPreviews();
@@ -4405,6 +4798,7 @@ if (cy >= 60 && cy <= 90) {
                     gridCopyY = meta.gc[3]; gridCopyYSpace = meta.gc[4]; gridCopyYCopies = meta.gc[5];
                     gridCopyZ = meta.gc[6]; gridCopyZSpace = meta.gc[7]; gridCopyZCopies = meta.gc[8];
                 }
+                restoreSoftSettings(meta.tl?.softSculpt);
                 if (meta.tl) {
                     const t = meta.tl;
                     if (studioTools.some(tool => tool.id === t.activeTool)) activeTool = t.activeTool;
@@ -7227,12 +7621,213 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         const lastErasedQuatLeft = new THREE.Quaternion();
         let prevGripDist=0;
 
+        const softTip = new THREE.Vector3();
+        const softGridScale = new THREE.Matrix4().makeScale(1/VOXEL_SIZE,1/VOXEL_SIZE,1/VOXEL_SIZE);
+        const softFrameBudget = 2; // milliseconds of optional sculpt work per frame
+
+        function readSoftTip() {
+            softTip.set(0,0,-0.05);
+            xrRight.localToWorld(softTip);
+            worldGroup.worldToLocal(softTip);
+            return softTip;
+        }
+        function startSoftPull() {
+            if (softStroke || !xrRight?.visible) return;
+            const tip=readSoftTip();
+            const s=captureSoftStroke(Math.round(tip.x/VOXEL_SIZE),Math.round(tip.y/VOXEL_SIZE),Math.round(tip.z/VOXEL_SIZE));
+            if (!s) return;
+            s.phase='drag';
+            s.startTip=tip.clone();
+            s.clipped=new Set();
+            s.previewBuild=buildSoftPreview(s);
+            s.preview=null;
+            s.finished=new Promise(resolve => { s.resolve=resolve; });
+            softStroke=s;
+            softDelta.value.set(0,0,0);
+            softClipCenter.value.set(s.cx,s.cy,s.cz);
+            softClipRadiusSq.value=s.outer*s.outer;
+        }
+        function sampleSoftMotion(s, tip) {
+            softDelta.value.subVectors(tip,s.startTip).multiplyScalar(1/VOXEL_SIZE);
+        }
+        function releaseSoftPull() {
+            const s=softStroke;
+            if (!s || s.phase!=='drag') return;
+            if (xrRight?.visible) sampleSoftMotion(s,readSoftTip());
+            softDelta.value.round();
+            const {x,y,z}=softDelta.value;
+            if (!x && !y && !z) { closeSoftPull(s); return; }
+            // VTB1 uses signed 16-bit chunk coordinates. Check representability
+            // before any write so the result can be reopened losslessly.
+            const room=s.outer+1;
+            const keySpace=(s.width+Math.abs(x))*(s.width+Math.abs(y))*(s.width+Math.abs(z));
+            if (!Number.isSafeInteger(keySpace) || [[s.cx,x],[s.cy,y],[s.cz,z]].some(([c,d]) =>
+                c+Math.min(d,0)-room < -1048576 || c+Math.max(d,0)+room > 1048575)) {
+                closeSoftPull(s);
+                softFeedback('Pull exceeds the voxel grid. Use a shorter pull.');
+                return;
+            }
+            s.phase='bake';
+            s.job=bakeSoftPull(s,x,y,z);
+            leftMenuNeedsUpdate=true;
+        }
+        function softFeedback(message) {
+            softNotice=message;
+            setVRStatus(message);
+            sessionStatus.textContent=message;
+            leftMenuNeedsUpdate=true;
+        }
+        function closeSoftPull(s) {
+            if (s!==softStroke) return;
+            softStroke=null;
+            if (s.handoff) for (const [r,old] of s.handoff) {
+                disposeSurfaces(old);
+                for (const mesh of r.meshes) mesh.visible=true;
+            }
+            for (const region of s.clipped) for (const mesh of region.meshes) {
+                const m=softClipMaterials.indexOf(mesh.material);
+                if (m>=0) mesh.material=surfaceMaterial[m];
+            }
+            if (s.preview) {
+                modelGroup.remove(s.preview);
+                for (const mesh of s.preview.children) mesh.geometry.dispose();
+            }
+            softGuides.visible=false;
+            leftMenuNeedsUpdate=true;
+            s.resolve();
+        }
+        function showSoftPreview(s, group) {
+            s.preview=group;
+            modelGroup.add(group);
+            const {cx,cy,cz,outer}=s;
+            for (let z=(cz-outer)>>7; z<=(cz+outer)>>7; z++) for (let y=(cy-outer)>>7; y<=(cy+outer)>>7; y++) {
+                for (let x=(cx-outer)>>7; x<=(cx+outer)>>7; x++) {
+                    const region=regions.get(x+','+y+','+z);
+                    if (!region) continue;
+                    s.clipped.add(region);
+                    for (const mesh of region.meshes) {
+                        const m=surfaceMaterial.indexOf(mesh.material);
+                        if (m>=0) mesh.material=softClipMaterials[m];
+                    }
+                }
+            }
+        }
+        function updateSoftGuides() {
+            const s=softStroke;
+            if (s?.phase==='drag' && xrRight?.visible) sampleSoftMotion(s,readSoftTip());
+            if (activeTool!=='softSculpt' || isDropperActive || !xrRight?.visible ||
+                (leftMenuHovered && leftMenuMesh.visible) || (colorMenuHovered && colorMenuMesh.visible)) {
+                softGuides.visible=false;
+                return;
+            }
+            softGuides.visible=true;
+            if (s) {
+                softOuterGuide.position.set(s.cx,s.cy,s.cz).multiplyScalar(VOXEL_SIZE);
+                softInnerGuide.position.copy(softOuterGuide.position).addScaledVector(softDelta.value,VOXEL_SIZE);
+            } else {
+                softInnerGuide.position.copy(rightTargetLocal);
+                softOuterGuide.position.copy(rightTargetLocal);
+            }
+            const settings=s || softSettings;
+            softInnerGuide.scale.setScalar(settings.inner*VOXEL_SIZE);
+            softOuterGuide.scale.setScalar(settings.outer*VOXEL_SIZE);
+        }
+
+        function* bakeSoftPull(s,dx,dy,dz) {
+            const {output,minX,minY,minZ,spanX,spanY,strideZ}=yield* rasterSoftPull(s,dx,dy,dz);
+            const radius=s.outer+1, plane=s.width*s.width;
+            const history=new StrokeBuffer(), tracker=new Map();
+            s.phase='apply';
+            s.history=history;
+            s.tracker=tracker;
+            // The scheduler installs this stroke's history before its first write.
+            yield;
+            let batch=0;
+            // Delete only original samples with no destination. Write final cells once.
+            // Exterior occupied cells win any collision, including color and material.
+            for (let i=0; i<s.count; i++) {
+                const p=s.occupied[i];
+                const x=p%s.width-radius, y=Math.floor(p/s.width)%s.width-radius, z=Math.floor(p/plane)-radius;
+                if (!output.has(x-minX+(y-minY)*spanX+(z-minZ)*strideZ)) writeVoxelState(s.cx+x,s.cy+y,s.cz+z,0);
+                if (++batch===96) { batch=0; yield; }
+            }
+            for (const [key,packed] of output) {
+                const x=key%spanX+minX, y=Math.floor(key/spanX)%spanY+minY, z=Math.floor(key/strideZ)+minZ;
+                const state=packed & 0x07ffffff;
+                if (packed & 0x10000000) {
+                    if (!voxelStateAt(s.cx+x,s.cy+y,s.cz+z)) writeVoxelState(s.cx+x,s.cy+y,s.cz+z,state);
+                } else if (s.base[x+radius+(y+radius)*s.width+(z+radius)*plane]!==state) {
+                    writeVoxelState(s.cx+x,s.cy+y,s.cz+z,state);
+                }
+                if (++batch===96) { batch=0; yield; }
+            }
+            if (history.count) {
+                undoStack.push(history);
+                if (undoStack.length>MAX_UNDO_STEPS) spareStrokeBuffer=undoStack.shift();
+                redoStack.length=0;
+                rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
+            }
+            tracker.clear();
+        }
+
+        function pumpSoftPull() {
+            const s=softStroke;
+            if (!s) return;
+            const deadline=performance.now()+softFrameBudget;
+            if (s.previewBuild) {
+                do {
+                    const part=s.previewBuild.next();
+                    if (part.done) { s.previewBuild=null; showSoftPreview(s,part.value); break; }
+                } while (performance.now()<deadline);
+            }
+            if (s.preview) {
+                worldGroup.updateWorldMatrix(true,false);
+                softWorldToGrid.value.copy(worldGroup.matrixWorld).invert().premultiply(softGridScale);
+            }
+            if (s.handoff) {
+                for (const r of s.handoff.keys()) if (r.drawn<r.revision) return;
+                closeSoftPull(s);
+                return;
+            }
+            if (!s.job) return;
+            const previous=currentStrokeChanges, previousTracker=currentStrokeVoxelTracker;
+            try {
+                do {
+                    currentStrokeChanges=s.history || null;
+                    currentStrokeVoxelTracker=s.tracker || null;
+                    const part=s.job.next();
+                    if (part.done) {
+                        s.job=null;
+                        if (s.history?.count && s.preview) {
+                            // Retain the displayed originals and this preview until
+                            // every edited region has its committed replacement.
+                            s.phase='display';
+                            s.handoff=new Map();
+                            flushDirtyChunks();
+                        } else closeSoftPull(s);
+                        break;
+                    }
+                } while (performance.now()<deadline);
+            } catch (error) {
+                currentStrokeChanges=null;
+                s.history?.replay(true);
+                closeSoftPull(s);
+                softFeedback(error instanceof RangeError ? error.message : 'Pull could not be applied. Original voxels restored.');
+                console.warn('Soft Sculpt:',error);
+            } finally {
+                currentStrokeChanges=previous;
+                currentStrokeVoxelTracker=previousTracker;
+            }
+        }
+
         function stampSelection(ox, oy, oz) { for(let i=0; i<selectedVoxelsCount; i++){ const v=selectedVoxels[i]; setVoxel(v.x + ox, v.y + oy, v.z + oz, true, v.color, v.mat); } }
         function paintSelection(ox, oy, oz) { for(let i=0; i<selectedVoxelsCount; i++){ const v=selectedVoxels[i]; recolorVoxelSet(v.x + ox, v.y + oy, v.z + oz, v.color, v.mat); } }
 
 
 
         function performUndo() {
+            if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
+            if (softStroke) { softStroke.finished.then(performUndo); return; }
             if (hasSelection) cancelSelection();
             if (undoStack.length === 0) return;
             const step = undoStack.pop();
@@ -7248,6 +7843,8 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         }
 
         function performRedo() {
+            if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
+            if (softStroke) { softStroke.finished.then(performRedo); return; }
             if (hasSelection) cancelSelection();
             if (redoStack.length === 0) return;
             const step = redoStack.pop();
@@ -7270,6 +7867,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             // Completely bypass native select events when analog pressure is driving the brush or sculpt
             if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
             
+            if (this === xrRight && softRightPress) return;
             if (this === xrLeft) {
                 if (leftUtilityPress) return;
                 if (rightMenuHovered && rightMenuMesh.visible) {
@@ -7282,12 +7880,26 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     handleGlobalMenuClick(Math.floor(globalMenuUV.x * 512), Math.floor((1 - globalMenuUV.y) * 1024));
                     return;
                 }
+                if (activeTool==='softSculpt') { leftUtilityPress=true; return; }
                 if (activeTool === 'line') {
                     lineAnchor.copy(leftTargetLocal);
                     leftUtilityPress = lineAnchorHeld = true;
                     leftMenuNeedsUpdate = true;
                     return;
                 }
+            }
+
+            if (softStroke && softStroke.phase!=='drag') {
+                if (this===xrRight) softRightPress=true;
+                else if (this===xrLeft) leftUtilityPress=true;
+                return;
+            }
+            if (this===xrRight && activeTool==='softSculpt' && !isDropperActive &&
+                !(leftMenuHovered && leftMenuMesh.visible) && !(colorMenuHovered && colorMenuMesh.visible)) {
+                softRightPress=true;
+                softNotice='';
+                startSoftPull();
+                return;
             }
 
             menuClickActive = false; // Reset on every press
@@ -7481,6 +8093,11 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         }
 
         function onSelectEnd(event) {
+            if (this===xrRight && softRightPress) {
+                softRightPress=false;
+                releaseSoftPull();
+                return;
+            }
             if (this === xrLeft && leftUtilityPress) {
                 // In pressure mode the analog release owns the gesture.
                 if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
@@ -7561,6 +8178,10 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
+                if (controller===xrRight) {
+                    if (softStroke?.phase==='drag') closeSoftPull(softStroke);
+                    softRightPress=softGuides.visible=false;
+                }
                 if (controller === xrLeft) {
                     leftUtilityPress = lineAnchorHeld = false;
                     leftMenuNeedsUpdate = true;
@@ -7577,6 +8198,8 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             });
         }
         renderer.xr.addEventListener('sessionend', () => {
+            if (softStroke?.phase==='drag') closeSoftPull(softStroke);
+            softRightPress=softGuides.visible=false;
             cursorLeft.visible = cursorRight.visible = false;
             for (const cursor of [cursorLeft, cursorRight]) {
                 for (const proxy of proxyMap.get(cursor) || []) proxy.visible = false;
@@ -7811,7 +8434,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     } else {
                         cursorLeft.quaternion.identity();
                     }
-                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible; 
+                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible && activeTool!=='softSculpt'; 
                 } else cursorLeft.visible=false;
                 
                 if(xrRight){ 
@@ -7825,7 +8448,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     } else {
                         cursorRight.quaternion.identity();
                     }
-                    cursorRight.updateMatrix(); cursorRight.visible=xrRight.visible; 
+                    cursorRight.updateMatrix(); cursorRight.visible=xrRight.visible && (activeTool!=='softSculpt' || isDropperActive); 
 
                     worldGroup.getWorldQuaternion(tempQuat2).invert();
                     xrRight.getWorldQuaternion(currentGradientQuat);
@@ -7899,6 +8522,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                         selectionGroup.updateMatrix();
                     }
                 } else cursorRight.visible=false;
+                if (activeTool==='softSculpt') updateSoftGuides();
                 
                 if(xrRight&&isDrawing){ 
                     hideAllPreviews();
@@ -8164,7 +8788,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 }
 
                 if(hasSelection) updatePreviews(); else if(previewGroups.length>0&&previewGroups[0].visible) for(let g of previewGroups) g.visible=false;
-                const showM=activeTool!=='select', showRM=showM&&!isColorPicking;
+                const showM=activeTool!=='select' && activeTool!=='softSculpt', showRM=showM&&!isColorPicking;
 
 
                 if(needsSync(cursorLeft,showM)) syncMirrorProxies(cursorLeft,getMirrorProxies(cursorLeft),showM); if(needsSync(cursorRight,showRM)) syncMirrorProxies(cursorRight,getMirrorProxies(cursorRight),showRM); if(needsSync(boxPreviewMesh,showM)) syncMirrorProxies(boxPreviewMesh,getMirrorProxies(boxPreviewMesh),showM); if(needsSync(spherePreviewMesh,showM)) syncMirrorProxies(spherePreviewMesh,getMirrorProxies(spherePreviewMesh),showM);
@@ -8177,7 +8801,8 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 if(needsSync(lineWireframeMesh, showM)) syncMirrorProxies(lineWireframeMesh, getMirrorProxies(lineWireframeMesh), showM);
                 
             }
-            flushDirtyChunks();
+            if (softStroke) pumpSoftPull();
+            if (softStroke?.phase!=='apply') flushDirtyChunks();
             updateSurfaceDisplay(performance.now());
             renderer.render(scene, camera);
 
@@ -8248,7 +8873,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
             });
             for(const [tool,btn] of toolLookup){
-                const visible=toolMenuPage==='edit'?(tool==='select'||recentToolIds.includes(tool)):toolMenuGroups[toolMenuPage].includes(tool);
+                const visible=toolMenuPage==='edit'?(toolMenuGroups.edit.includes(tool)||recentToolIds.includes(tool)):toolMenuGroups[toolMenuPage].includes(tool);
                 btn.hidden=!visible;
                 const active=activeTool===tool;
                 btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
