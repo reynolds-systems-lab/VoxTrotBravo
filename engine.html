@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.16
+    VoxTrotBravo v4.17
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.16</title>
+    <title>VoxTrotBravo v4.17</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -55,20 +55,20 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.16</h2>
+        <h2>VoxTrotBravo v4.17</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.16</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.17</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
                 <div class="command"><b>B · Right</b><span>Material and color controls</span></div>
                 <div class="command"><b>X · Left</b><span>Tool index · press X once to end an active Point Sheet</span></div>
                 <div class="command"><b>Y · Left</b><span>Studio / symmetry / arrays / files</span></div>
-                <div class="command"><b>Triggers</b><span>Right to draw/select or pull in Soft Sculpt · left to erase/drop or pin a line start</span></div>
+                <div class="command"><b>Triggers</b><span>Right to draw, select, smooth, or soft sculpt · left to erase/drop or pin a line start</span></div>
                 <div class="command"><b>Thumbsticks</b><span>Click for hue or saturation · horizontal adjusts it · vertical adjusts lightness</span></div>
                 <div class="command"><b>Grips</b><span>Move, scale and rotate the world</span></div>
             </div>
@@ -347,6 +347,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             {id:'icosahedron',name:'Platonic',kind:'Shape'},
             {id:'select',name:'Select / Transform',kind:'Edit'},
             {id:'softSculpt',name:'Soft Sculpt',kind:'Edit'},
+            {id:'relax',name:'Smooth / Relax',kind:'Edit'},
             {id:'bouncy',name:'Particle Brush',kind:'Draw'},
             {id:'torus',name:'Torus / Arch',kind:'Shape'}
         ];
@@ -377,7 +378,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let leftTriggerValue = 0; // New: tracking trigger pressure 
 
         const SOFT_MAX_RADIUS = 20;
-        const softSettings = {inner: 3, outer: 8, falloff: 'smooth', curveMid: .5};
+        const softSettings = {inner: 3, outer: 8, falloff: 'smooth', curveMid: .5, mode: 'pull'};
+        const relaxSettings = {radius: 5, strength: 2, preserveThickness: true};
+        let relaxStroke = null;
+        let relaxInput = null;
         let softStroke = null;
         let softRightPress = false;
         let softNotice = '';
@@ -387,7 +391,14 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             softSettings.outer = Math.max(softSettings.inner + 1, radius(saved?.outer, 8));
             softSettings.falloff = saved?.falloff === 'linear' ? 'linear' : 'smooth';
             softSettings.curveMid = [.25,.5,.75].includes(saved?.curveMid) ? saved.curveMid : .5;
+            softSettings.mode = saved?.mode === 'twist' ? 'twist' : 'pull';
         }
+        function restoreRelaxSettings(saved) {
+            relaxSettings.radius = Number.isInteger(saved?.radius) ? Math.max(1,Math.min(SOFT_MAX_RADIUS,saved.radius)) : 5;
+            relaxSettings.strength = [1,2,3].includes(saved?.strength) ? saved.strength : 2;
+            relaxSettings.preserveThickness = saved?.preserveThickness !== false;
+        }
+        function isSculptEdit(id) { return id === 'softSculpt' || id === 'relax'; }
 
         // Spray Brush config
         let sculptSize = 3;
@@ -1136,21 +1147,32 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             return material;
         });
         const softDelta={value:new THREE.Vector3()};
-        const softPreviewMaterials=voxelMaterials.map((original,m)=>{
+        const softAngle={value:0};
+        function softPreviewMaterial(original,m,twist) {
             const mat=original.clone();
             mat.vertexColors=true;
             if ('flatShading' in mat) mat.flatShading=true;
             mat.side=THREE.DoubleSide; mat.forceSinglePass=true;
             mat.onBeforeCompile=shader=>{
                 if (m===2) applyNeonFace(shader,'uv - vec2(0.5)');
-                shader.uniforms.softDelta=softDelta;
-                shader.vertexShader='attribute vec4 softXZ; attribute float softY; uniform vec3 softDelta;\n'+
+                if (twist) {
+                    shader.uniforms.softAngle=softAngle;
+                    shader.vertexShader='attribute vec4 spinSin; attribute vec3 spinCos; uniform float softAngle;\n'+
+                        shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+                            float angle=spinSin.w*softAngle;
+                            transformed+=sin(angle)*spinSin.xyz+(1.-cos(angle))*spinCos;`);
+                } else {
+                    shader.uniforms.softDelta=softDelta;
+                    shader.vertexShader='attribute vec4 softXZ; attribute float softY; uniform vec3 softDelta;\n'+
                     shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
                         transformed += vec3(dot(softXZ.xy,softDelta.xz),softY*softDelta.y,dot(softXZ.zw,softDelta.xz));`);
+                }
             };
-            mat.customProgramCacheKey=()=>'vtb-soft-field-'+m;
+            mat.customProgramCacheKey=()=>(twist?'vtb-twist-':'vtb-soft-field-')+m;
             return mat;
-        });
+        }
+        const softPreviewMaterials=voxelMaterials.map((mat,m)=>softPreviewMaterial(mat,m,false));
+        const twistPreviewMaterials=voxelMaterials.map((mat,m)=>softPreviewMaterial(mat,m,true));
 
         // Each region clips the union of the original spheres using one packed
         // lookup per fragment, independent of how many mirrors intersect it.
@@ -1220,6 +1242,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         }
 
         function* buildSoftPreview(s) {
+            const twist=s.mode==='twist', stride=twist?7:5;
+            const cornerField=twist?new Float64Array(7):null;
             const counts=[0,0,0,0];
             for (const t of s.tiles) {
                 for (let i=0;i<t.owned.length;i++) if (t.faces[i]) {
@@ -1228,11 +1252,11 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 yield;
             }
             const buffers=counts.map(n=>n?{pos:new Float32Array(n*12),norm:new Int8Array(n*12),rgb:new Uint8Array(n*12),
-                xz:new Float32Array(n*16),y:new Float32Array(n*4),uv:new Uint8Array(n*8),
+                xz:new Float32Array(n*16),y:new Float32Array(n*(twist?12:4)),uv:new Uint8Array(n*8),
                 index:n*4>65535?new Uint32Array(n*6):new Uint16Array(n*6),face:0}:null);
             const du=[0,1,1,0], dv=[0,0,1,1];
             for (const t of s.tiles) {
-                const seen=new Uint8Array(t.state.length), corners=new Float32Array(t.state.length*5);
+                const seen=new Uint8Array(t.state.length), corners=new Float32Array(t.state.length*stride);
                 for (let i=0;i<t.owned.length;i++) {
                     if ((i&31)===31) yield;
                     if (!t.faces[i]) continue;
@@ -1248,7 +1272,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                             b.pos[k]=wx-s.cx; b.pos[k+1]=wy-s.cy; b.pos[k+2]=wz-s.cz;
                             b.norm[k+axis]=sign;b.rgb[k]=state;b.rgb[k+1]=state>>>8;b.rgb[k+2]=state>>>16;
                             b.uv[2*vi]=du[j]; b.uv[2*vi+1]=dv[j];
-                            const corner=Math.floor(vx)+Math.floor(vy)*SOFT_ROW+Math.floor(vz)*SOFT_PLANE, at=corner*5;
+                            const corner=Math.floor(vx)+Math.floor(vy)*SOFT_ROW+Math.floor(vz)*SOFT_PLANE, at=corner*stride;
                             if (!seen[corner]) {
                                 seen[corner]=1;
                                 let rigid=0, pinned=false;
@@ -1257,16 +1281,29 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                                     if (!t.state[q]) continue;
                                     if (!t.weight[q]) { pinned=true; break; }
                                     if (t.weight[q]===1) {
-                                        for(let n=0;n<5;n++) corners[at+n]+=t.coeff[q*5+n];
+                                        if (twist && t.centers.length>1) {
+                                            const qx=t.x+q%SOFT_ROW-1,qy=t.y+Math.floor(q/SOFT_ROW)%SOFT_ROW-1,qz=t.z+Math.floor(q/SOFT_PLANE)-1;
+                                            twistField(s,t.centers,wx,wy,wz,cornerField,0,qx,qy,qz);
+                                            for(let n=0;n<7;n++) corners[at+n]+=cornerField[n];
+                                        } else if (!twist) for(let n=0;n<5;n++) corners[at+n]+=t.coeff[q*5+n];
                                         rigid++;
                                     }
                                 }
-                                if (pinned) corners.fill(0,at,at+5);
-                                else if (rigid) {for(let n=0;n<5;n++) corners[at+n]/=rigid;}
+                                if (pinned) corners.fill(0,at,at+stride);
+                                else if (twist && rigid && t.centers.length===1) {
+                                    const c=t.centers[0];
+                                    twistField(s,t.centers,wx,wy,wz,corners,at,c.x,c.y,c.z);
+                                } else if (rigid) {for(let n=0;n<stride;n++) corners[at+n]/=rigid;}
+                                else if (twist) twistField(s,t.centers,wx,wy,wz,corners,at);
                                 else softField(s,t.centers,wx,wy,wz,corners,at);
                             }
-                            for(let n=0;n<4;n++) b.xz[4*vi+n]=corners[at+n];
-                            b.y[vi]=corners[at+4];
+                            if (twist) {
+                                for(let n=0;n<3;n++) {b.xz[4*vi+n]=corners[at+n];b.y[3*vi+n]=corners[at+3+n];}
+                                b.xz[4*vi+3]=corners[at+6];
+                            } else {
+                                for(let n=0;n<4;n++) b.xz[4*vi+n]=corners[at+n];
+                                b.y[vi]=corners[at+4];
+                            }
                         }
                         const k=b.face++*6;
                         b.index[k]=start;b.index[k+1]=start+1;b.index[k+2]=start+2;
@@ -1282,8 +1319,9 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 g.setIndex(new THREE.BufferAttribute(b.index,1));
                 g.setAttribute('position',new THREE.BufferAttribute(b.pos,3));g.setAttribute('normal',new THREE.BufferAttribute(b.norm,3));
                 g.setAttribute('color',new THREE.BufferAttribute(b.rgb,3,true));g.setAttribute('uv',new THREE.BufferAttribute(b.uv,2));
-                g.setAttribute('softXZ',new THREE.BufferAttribute(b.xz,4));g.setAttribute('softY',new THREE.BufferAttribute(b.y,1));
-                const mesh=new THREE.Mesh(g,softPreviewMaterials[m]);mesh.frustumCulled=false;group.add(mesh);
+                g.setAttribute(twist?'spinSin':'softXZ',new THREE.BufferAttribute(b.xz,4));
+                g.setAttribute(twist?'spinCos':'softY',new THREE.BufferAttribute(b.y,twist?3:1));
+                const mesh=new THREE.Mesh(g,(twist?twistPreviewMaterials:softPreviewMaterials)[m]);mesh.frustumCulled=false;group.add(mesh);
             }
             return group;
         }
@@ -1308,6 +1346,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         }
         const softInnerGuide = softGuide(0xffb260, .90);
         const softOuterGuide = softGuide(0x69dfdf, .52);
+        const twistGuideGeo=new THREE.BufferGeometry();
+        twistGuideGeo.setAttribute('position',new THREE.Float32BufferAttribute([0,0,.8, 0,0,-1.25, 0,0,0, 1,0,0, 1,0,0, .94,.16,0],3));
+        const twistGuide=new THREE.LineSegments(twistGuideGeo,softInnerGuide.material);
+        twistGuide.visible=false;twistGuide.renderOrder=6;softGuides.add(twistGuide);
         softGuides.visible = false;
         worldGroup.add(softGuides);
 
@@ -1383,7 +1425,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         function softRound(v) {
             return v<0 ? -Math.floor(-v+.5) : Math.floor(v+.5);
         }
-        function* softCenters(x,y,z,syms,limit=Infinity, occupiedNear=null) {
+        function* softCenters(x,y,z,syms,limit=Infinity, occupiedNear=null, twistAxis=null) {
             const centers=new Map(), orientations=new Map();
             const stride=Math.max(1,Math.ceil(syms.length/limit));
             for (let i=0; i<syms.length; i+=stride) {
@@ -1399,6 +1441,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 let center=centers.get(key);
                 if (!center) {
                     center={x:cx,y:cy,z:cz, axes:[0,0,0,0,0], seen:new Set()};
+                    if (twistAxis) center.spin=new THREE.Vector3();
                     centers.set(key,center);
                 }
                 const code=(op.p<<3) | (op.sx<0?1:0) | (op.sy<0?2:0) | (op.sz<0?4:0);
@@ -1410,6 +1453,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 if (!center.seen.has(orientation)) {
                     center.seen.add(orientation);
                     center.axes[0]+=a; center.axes[1]+=b; center.axes[2]+=c; center.axes[3]+=d; center.axes[4]+=op.sy;
+                    if (twistAxis) {
+                        // A reflected rotation has the opposite handedness.
+                        const det=op.sx*op.sy*op.sz;
+                        center.spin.x+=det*(a*twistAxis.x+b*twistAxis.z);
+                        center.spin.y+=det*op.sy*twistAxis.y;
+                        center.spin.z+=det*(c*twistAxis.x+d*twistAxis.z);
+                    }
                 }
             }
             const result=[];
@@ -1417,6 +1467,11 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 for (let k=0;k<5;k++) {
                     const v=center.axes[k]/center.seen.size;
                     center.axes[k]=Math.abs(v)<1e-7 ? 0 : v;
+                }
+                if (twistAxis) {
+                    center.spinGain=center.spin.length()/center.seen.size;
+                    if (center.spinGain<1e-7) center.spinGain=0;
+                    else center.spin.normalize();
                 }
                 delete center.seen;
                 result.push(center);
@@ -1452,6 +1507,39 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             const scale=sum ? peak/sum : 0;
             out[offset]=a*scale; out[offset+1]=b*scale; out[offset+2]=c*scale;
             out[offset+3]=d*scale; out[offset+4]=e*scale;
+            return peak;
+        }
+
+        // Rodrigues' formula separates a sample's rotation into two constant
+        // vectors. During a drag only the angle uniform changes. At a symmetry
+        // seam the same normalized blend is used by the preview and voxel bake.
+        function twistField(s,centers,x,y,z,out,offset=0,probeX=x,probeY=y,probeZ=z) {
+            let peak=0, total=0, gain=0, core=false;
+            let sx=0,sy=0,sz=0,cx=0,cy=0,cz=0;
+            for (const c of centers) {
+                const dx=probeX-c.x,dy=probeY-c.y,dz=probeZ-c.z,d2=dx*dx+dy*dy+dz*dz;
+                if (d2>=s.outer*s.outer) continue;
+                let blend=1;
+                if (d2<=s.inner*s.inner) {
+                    if (!core) {core=true;total=gain=sx=sy=sz=cx=cy=cz=0;}
+                    peak=1;
+                } else {
+                    if (core) continue;
+                    const w=softWeight(Math.sqrt(d2),s);
+                    peak=Math.max(peak,w);
+                    if (centers.length>1) blend=w/Math.max(1e-12,1-w);
+                }
+                total+=blend;
+                const n=c.spin, b=blend*c.spinGain, rx=x-c.x,ry=y-c.y,rz=z-c.z;
+                gain+=b;
+                const along=n.x*rx+n.y*ry+n.z*rz;
+                sx+=b*(n.y*rz-n.z*ry); sy+=b*(n.z*rx-n.x*rz); sz+=b*(n.x*ry-n.y*rx);
+                cx+=b*(n.x*along-rx); cy+=b*(n.y*along-ry); cz+=b*(n.z*along-rz);
+            }
+            const inv=gain?1/gain:0;
+            out[offset]=sx*inv; out[offset+1]=sy*inv; out[offset+2]=sz*inv;
+            out[offset+3]=cx*inv; out[offset+4]=cy*inv; out[offset+5]=cz*inv;
+            out[offset+6]=total?peak*gain/total:0;
             return peak;
         }
 
@@ -1508,7 +1596,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             // Large arrays can cover thousands of empty positions. Avoid retaining
             // an object or a brush lattice for each unoccupied copy.
-            const copies=yield* softCenters(s.cx,s.cy,s.cz,s.syms,Infinity,s.syms.length>SOFT_GUIDE_LIMIT?occupiedNear:null);
+            const twist=s.mode==='twist', stride=twist?7:5;
+            const copies=yield* softCenters(s.cx,s.cy,s.cz,s.syms,Infinity,s.syms.length>SOFT_GUIDE_LIMIT?occupiedNear:null,s.twistAxis);
             const active=[];
             let work=0;
             for (const center of copies) {
@@ -1539,7 +1628,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             let total=0;
             for (const tile of tiles.values()) {
                 const volume=SOFT_PLANE*SOFT_ROW;
-                const state=new Uint32Array(volume), weight=new Float32Array(volume), coeff=new Float32Array(volume*5);
+                const state=new Uint32Array(volume), weight=new Float32Array(volume), coeff=new Float32Array(volume*stride);
                 const owned=[], masks=[];
                 let moving=0, haloMoves=false;
                 for (let iz=0;iz<SOFT_ROW;iz++) for (let iy=0;iy<SOFT_ROW;iy++) {
@@ -1550,7 +1639,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                         const value=voxelStateAt(gx,gy,gz);
                         if (!value) continue;
                         state[p]=value;
-                        const w=softField(s,tile.centers,gx,gy,gz,coeff,5*p);
+                        const w=twist ? twistField(s,tile.centers,gx,gy,gz,coeff,7*p) : softField(s,tile.centers,gx,gy,gz,coeff,5*p);
                         weight[p]=w;
                         if (w) haloMoves=true;
                         if (ownedRow && ix>0 && ix<=SOFT_TILE) {
@@ -1562,7 +1651,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 }
                 if (!haloMoves || !owned.length) continue;
                 total+=moving;
-                if (total>1_000_000) throw new RangeError('Pull exceeds one million source voxels. Reduce the radius or number of copies.');
+                if (total>1_000_000) throw new RangeError('Sculpt exceeds one million source voxels. Reduce the radius or number of copies.');
                 for (const p of owned) {
                     if (!weight[p]) { masks.push(0); continue; }
                     const m=state[p]>>>24;
@@ -1805,7 +1894,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             } finally { URL.revokeObjectURL(url); }
         }
         function pumpSurfaces() {
-            if (surfaceJob || !pendingSurfaces.size || softStroke?.phase==='apply') return;
+            if (surfaceJob || !pendingSurfaces.size || softStroke?.phase==='apply' || relaxStroke?.applying) return;
             let next = null, best = Infinity;
             for (const r of pendingSurfaces) {
                 // Display edits first, then fill visible regions, then refine them.
@@ -2814,7 +2903,7 @@ function updatePlanePreview(start, end, isPainting) {
             ctx.textAlign='left';ctx.fillText('CENTER',x,y+h+18);ctx.textAlign='right';ctx.fillText('OUTER EDGE',x+w,y+h+18);
             ctx.textAlign='center';
             const half=s.inner+(s.falloff==='linear' ? .5 : s.curveMid)*(s.outer-s.inner);
-            ctx.fillText('Half pull at '+Number(half.toFixed(2))+' vox',256,y+h+18);
+            ctx.fillText((s.mode==='twist'?'Half turn at ':'Half pull at ')+Number(half.toFixed(2))+' vox',256,y+h+18);
         }
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
@@ -2918,12 +3007,15 @@ function updatePlanePreview(start, end, isPainting) {
                     drawButton(leftMenuCtx, 382, 395, 80, 45, '[+]', false);
                 }
             } else if (activeTool === 'softSculpt') {
-                for (const [y,label,radius] of [[75,'Grab radius',softSettings.inner],[142,'Outer radius',softSettings.outer]]) {
-                    drawButton(leftMenuCtx,34,y,65,48,'−',false);
-                    drawButton(leftMenuCtx,110,y,292,48,label+'  '+radius,false);
-                    drawButton(leftMenuCtx,413,y,65,48,'+',false);
+                const twist=softSettings.mode==='twist';
+                drawButton(leftMenuCtx,34,62,215,37,'PULL',!twist);
+                drawButton(leftMenuCtx,263,62,215,37,'TWIST',twist);
+                for (const [y,label,radius] of [[109,'Grab radius',softSettings.inner],[158,'Outer radius',softSettings.outer]]) {
+                    drawButton(leftMenuCtx,34,y,65,39,'−',false);
+                    drawButton(leftMenuCtx,110,y,292,39,label+'  '+radius,false);
+                    drawButton(leftMenuCtx,413,y,65,39,'+',false);
                 }
-                studioSection(leftMenuCtx,'Stretch falloff',214);
+                studioSection(leftMenuCtx,twist?'Twist falloff':'Stretch falloff',214);
                 const curved=softSettings.falloff==='smooth';
                 drawButton(leftMenuCtx,34,231,215,42,'EVEN',!curved);
                 drawButton(leftMenuCtx,263,231,215,42,'CURVED',curved);
@@ -2934,8 +3026,21 @@ function updatePlanePreview(start, end, isPainting) {
                 drawSoftCurve(leftMenuCtx,softSettings);
                 leftMenuCtx.textAlign='center';leftMenuCtx.fillStyle=studioPalette.muted;
                 leftMenuCtx.font='700 15px Consolas,monospace';
-                leftMenuCtx.fillText(softNotice || (softStroke && softStroke.phase!=='drag' ?
-                    'Applying pull…' : 'Hold the right trigger to pull. Release to apply.'),256,470,462);
+                leftMenuCtx.fillText(softNotice || (softStroke && softStroke.phase!=='drag' ? 'Applying sculpt…' :
+                    twist ? 'Hold the right trigger and roll your wrist.' : 'Hold the right trigger to pull. Release to apply.'),256,470,462);
+            } else if (activeTool === 'relax') {
+                studioSection(leftMenuCtx,'Brush radius',84);
+                drawButton(leftMenuCtx,34,100,65,48,'−',false);
+                drawButton(leftMenuCtx,110,100,292,48,relaxSettings.radius+' voxels',false);
+                drawButton(leftMenuCtx,413,100,65,48,'+',false);
+                studioSection(leftMenuCtx,'Strength',192);
+                ['GENTLE','MEDIUM','STRONG'].forEach((label,i)=>
+                    drawButton(leftMenuCtx,34+i*151,210,142,46,label,relaxSettings.strength===i+1));
+                studioSection(leftMenuCtx,'Thin sheets and edges',300);
+                drawButton(leftMenuCtx,34,318,444,46,'PRESERVE THICKNESS   '+(relaxSettings.preserveThickness?'ON':'OFF'),relaxSettings.preserveThickness);
+                leftMenuCtx.fillStyle=studioPalette.muted;leftMenuCtx.font='700 15px Consolas,monospace';leftMenuCtx.textAlign='center';
+                leftMenuCtx.fillText('Hold the right trigger and brush across a surface.',256,426,458);
+                leftMenuCtx.fillText('Hold still for another smoothing pass.',256,453,458);
             } else if (activeTool === 'sculpt') {
                 drawButton(leftMenuCtx, 50, 70, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 70, 232, 50, `Radius: ${sculptSize}`, false); drawButton(leftMenuCtx, 382, 70, 80, 50, '[+]', false);
                 drawButton(leftMenuCtx, 50, 140, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 140, 232, 50, `Density: ${sculptDensity}`, false); drawButton(leftMenuCtx, 382, 140, 80, 50, '[+]', false);
@@ -3265,16 +3370,29 @@ if (cy >= 60 && cy <= 90) {
                 }
             } else if (activeTool === 'softSculpt') {
                 const step=cx>=34 && cx<=99 ? -1 : cx>=413 && cx<=478 ? 1 : 0;
-                if (cy>=75 && cy<=123) {
+                if (cy>=62 && cy<=99) {
+                    if (cx>=34 && cx<=249) softSettings.mode='pull';
+                    if (cx>=263 && cx<=478) softSettings.mode='twist';
+                    softNotice='';
+                } else if (cy>=109 && cy<=148) {
                     softSettings.inner=Math.max(1,Math.min(SOFT_MAX_RADIUS-1,softSettings.inner+step));
                     softSettings.outer=Math.max(softSettings.inner+1,softSettings.outer);
-                } else if (cy>=142 && cy<=190) {
+                } else if (cy>=158 && cy<=197) {
                     softSettings.outer=Math.max(softSettings.inner+1,Math.min(SOFT_MAX_RADIUS,softSettings.outer+step));
                 } else if (cy>=231 && cy<=273) {
                     if (cx>=34 && cx<=249) softSettings.falloff='linear';
                     if (cx>=263 && cx<=478) softSettings.falloff='smooth';
                 } else if (cy>=284 && cy<=322 && softSettings.falloff==='smooth') {
                     for(let i=0;i<3;i++) if(cx>=34+i*151 && cx<=176+i*151) softSettings.curveMid=(i+1)/4;
+                }
+            } else if (activeTool === 'relax') {
+                if (cy>=100 && cy<=148) {
+                    const step=cx>=34 && cx<=99 ? -1 : cx>=413 && cx<=478 ? 1 : 0;
+                    relaxSettings.radius=Math.max(1,Math.min(SOFT_MAX_RADIUS,relaxSettings.radius+step));
+                } else if (cy>=210 && cy<=256) {
+                    for(let i=0;i<3;i++) if(cx>=34+i*151 && cx<=176+i*151) relaxSettings.strength=i+1;
+                } else if (cy>=318 && cy<=364 && cx>=34 && cx<=478) {
+                    relaxSettings.preserveThickness=!relaxSettings.preserveThickness;
                 }
             } else if (activeTool === 'sculpt') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 130) sculptSize = Math.max(1, sculptSize - 1); if (cx >= 382 && cx <= 462) sculptSize = Math.min(20, sculptSize + 1); }
@@ -3716,7 +3834,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         // Tool groups are shared by the VR index and desktop drawer.
-        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select','softSculpt']};
+        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select','softSculpt','relax']};
         let toolMenuPage='mark';
         const lastToolByPage = {mark: 'brush', build: 'plane', edit: 'select'};
         const recentToolIds=['brush'];
@@ -3767,10 +3885,12 @@ if (cy >= 60 && cy <= 90) {
                 toolMenuButton(20+i*160,56,152,50,label,toolMenuPage===page,()=>setToolMenuPage(page));
             });
             rightMenuCtx.fillStyle=studioPalette.muted;rightMenuCtx.font='700 12px Consolas,monospace';rightMenuCtx.textAlign='left';
-            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / SOFT SCULPT / HISTORY'})[toolMenuPage],24,126);
+            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / SCULPT / HISTORY'})[toolMenuPage],24,126);
             if(toolMenuPage==='edit'){
-                toolMenuButton(26,149,219,66,'SELECT / TRANSFORM',activeTool==='select',()=>activateStudioTool('select'));
-                toolMenuButton(266,149,220,66,'SOFT SCULPT',activeTool==='softSculpt',()=>activateStudioTool('softSculpt'));
+                toolMenuGroups.edit.forEach((id,i)=>{
+                    const name=studioTools.find(t=>t.id===id).name;
+                    toolMenuButton(26+i*157,149,146,66,name.toUpperCase(),activeTool===id,()=>activateStudioTool(id));
+                });
                 studioSection(rightMenuCtx,'UNDO / REDO',248);
                 toolMenuButton(26,270,219,62,`UNDO (${undoStack.length})`,false,()=>{performUndo();rightMenuNeedsUpdate=true;});
                 toolMenuButton(266,270,220,62,`REDO (${redoStack.length})`,false,()=>{performRedo();rightMenuNeedsUpdate=true;});
@@ -3801,7 +3921,8 @@ if (cy >= 60 && cy <= 90) {
             if(toolId === activeTool) return;
             if(!studioTools.some(t=>t.id===toolId))return;
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
-            if (toolId==='softSculpt') {
+            if (relaxStroke) endRelaxStroke(true);
+            if (isSculptEdit(toolId)) {
                 if (isDrawing) onSelectEnd.call(xrRight);
                 if (isErasing) onSelectEnd.call(xrLeft);
             }
@@ -4364,6 +4485,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
+            if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
             if (softStroke) await softStroke.finished;
             const isMesh = exportMode === 'mesh';
@@ -4557,6 +4679,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function saveToVTB(customName = null) {
+            if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
             if (softStroke) await softStroke.finished;
             const saveBtn = document.getElementById('save-button-overlay');
@@ -4593,7 +4716,7 @@ if (cy >= 60 && cy <= 90) {
                     gc: [gridCopyX, gridCopyXSpace, gridCopyXCopies, gridCopyY, gridCopyYSpace, gridCopyYCopies, gridCopyZ, gridCopyZSpace, gridCopyZCopies],
                     tl: {
                         activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
-                        softSculpt: softSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
+                        softSculpt: softSettings, relax: relaxSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
                         bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
                         sphereMode, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
                         torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
@@ -4830,9 +4953,11 @@ if (cy >= 60 && cy <= 90) {
                 const meta = JSON.parse(metaJson);
 
                 validateChunkRecords(payload, view, ptr);
+                if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
                 if (softStroke?.phase==='drag') closeSoftPull(softStroke);
                 else if (softStroke) await softStroke.finished;
                 softNotice='';
+                softGuides.visible=false;
                 // 1. Clear active selection, undo/redo stacks, and dispose existing GPU chunk meshes
                 if (hasSelection) cancelSelection();
                 hideAllPreviews();
@@ -4939,6 +5064,7 @@ if (cy >= 60 && cy <= 90) {
                     gridCopyZ = meta.gc[6]; gridCopyZSpace = meta.gc[7]; gridCopyZCopies = meta.gc[8];
                 }
                 restoreSoftSettings(meta.tl?.softSculpt);
+                restoreRelaxSettings(meta.tl?.relax);
                 if (meta.tl) {
                     const t = meta.tl;
                     if (studioTools.some(tool => tool.id === t.activeTool)) activeTool = t.activeTool;
@@ -7766,12 +7892,13 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             // plan. Crossing copies and overlapping brushes never edit each other's
             // intermediate results. The entire plan is validated before any write.
             const pages=new Map(), sourceBit=0x08000000, stateMask=0x07ffffff;
+            const rangeNotice=s.mode==='twist'?'Twist reaches beyond the voxel grid. Use a smaller radius.':'Pull exceeds the voxel grid. Use a shorter pull.';
             let last=null, destinations=0, work=0;
             function cellPage(x,y,z) {
                 const cx=x>>5, cy=y>>5, cz=z>>5;
                 if (last && last.x===cx && last.y===cy && last.z===cz) return last;
                 if (cx < -32768 || cx > 32767 || cy < -32768 || cy > 32767 || cz < -32768 || cz > 32767)
-                    throw new RangeError('Pull exceeds the voxel grid. Use a shorter pull.');
+                    throw new RangeError(rangeNotice);
                 const key=chunkKey(cx,cy,cz);
                 last=pages.get(key);
                 if (!last) { last={x:cx,y:cy,z:cz,cells:new Map()}; pages.set(key,last); }
@@ -7781,7 +7908,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 const map=cellPage(x,y,z).cells, i=(x&31)|((y&31)<<5)|((z&31)<<10);
                 const old=map.get(i)||0, previous=old&stateMask;
                 if (!previous && ++destinations>1_000_000)
-                    throw new RangeError('Pull exceeds one million output cells. Use a shorter pull.');
+                    throw new RangeError('Sculpt exceeds one million output cells. Reduce the radius or number of copies.');
                 const rank=old>>>28;
                 if (!previous || priority>rank || (rank===priority && state<previous))
                     map.set(i,(old&sourceBit)|(priority<<28)|state);
@@ -7790,18 +7917,26 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             const pos=new Float64Array(SOFT_ROW*SOFT_PLANE*3), grid=new Int32Array(pos.length);
             const quad=new Float64Array(15), uv=[[0,0],[1,0],[1,1],[0,1],[.5,.5]];
             const colors=new Uint32Array(4), eps=1e-8;
-            const strain=Math.max(Math.abs(delta.x),Math.abs(delta.y),Math.abs(delta.z));
+            const twist=s.mode==='twist';
+            const strain=twist ? Math.abs(s.angle)*s.outer : Math.max(Math.abs(delta.x),Math.abs(delta.y),Math.abs(delta.z));
             for (const tile of s.tiles) {
                 const {state,weight,coeff}=tile;
                 for (let p=0;p<state.length;p++) {
                     if (!state[p]) continue;
-                    const k=p*3,h=p*5;
+                    const k=p*3;
                     const x=tile.x+p%SOFT_ROW-1,y=tile.y+Math.floor(p/SOFT_ROW)%SOFT_ROW-1,z=tile.z+Math.floor(p/SOFT_PLANE)-1;
-                    const dx=coeff[h]*delta.x+coeff[h+1]*delta.z, dy=coeff[h+4]*delta.y, dz=coeff[h+2]*delta.x+coeff[h+3]*delta.z;
+                    let dx,dy,dz;
+                    if (twist) {
+                        const h=p*7, a=coeff[h+6]*s.angle, sin=Math.sin(a), versin=1-Math.cos(a);
+                        dx=sin*coeff[h]+versin*coeff[h+3];dy=sin*coeff[h+1]+versin*coeff[h+4];dz=sin*coeff[h+2]+versin*coeff[h+5];
+                    } else {
+                        const h=p*5;
+                        dx=coeff[h]*delta.x+coeff[h+1]*delta.z;dy=coeff[h+4]*delta.y;dz=coeff[h+2]*delta.x+coeff[h+3]*delta.z;
+                    }
                     pos[k]=x+dx;pos[k+1]=y+dy;pos[k+2]=z+dz;
                     const gx=x+softRound(dx), gy=y+softRound(dy), gz=z+softRound(dz);
                     if (weight[p] && (gx < -1048576 || gx > 1048575 || gy < -1048576 || gy > 1048575 || gz < -1048576 || gz > 1048575))
-                        throw new RangeError('Pull exceeds the voxel grid. Use a shorter pull.');
+                        throw new RangeError(rangeNotice);
                     grid[k]=gx;grid[k+1]=gy;grid[k+2]=gz;
                 }
                 for (const p of tile.owned) {
@@ -7919,6 +8054,13 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
         const softTip=new THREE.Vector3();
         const softFrameBudget=2;
+        const controllerPose=new THREE.Quaternion(), modelPose=new THREE.Quaternion();
+        const wristPose=new THREE.Quaternion(), forwardAxis=new THREE.Vector3(0,0,-1);
+
+        function readSculptPose(out) {
+            worldGroup.getWorldQuaternion(modelPose).invert();
+            return out.copy(modelPose).multiply(xrRight.getWorldQuaternion(controllerPose)).normalize();
+        }
 
         function readSoftTip() {
             softTip.set(0,0,-0.05);
@@ -7929,6 +8071,12 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             const tip=readSoftTip();
             const s={...softSettings,cx:Math.round(tip.x/VOXEL_SIZE),cy:Math.round(tip.y/VOXEL_SIZE),cz:Math.round(tip.z/VOXEL_SIZE),
                 startTip:tip.clone(),syms:activeSymmetries,phase:'drag',tiles:[],clipped:new Map(),preview:null};
+            if (s.mode==='twist') {
+                s.startPose=readSculptPose(new THREE.Quaternion());
+                s.inversePose=s.startPose.clone().invert();
+                s.twistAxis=forwardAxis.clone().applyQuaternion(s.startPose);
+                s.angle=s.previousRoll=softAngle.value=0;
+            }
             s.finished=new Promise(resolve=>{s.resolve=resolve;});
             s.prepare=prepareSoftPull(s);
             softStroke=s; softDelta.value.set(0,0,0);
@@ -7963,15 +8111,26 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             return true;
         }
         function sampleSoftMotion(s,tip) {
-            softDelta.value.subVectors(tip,s.startTip).multiplyScalar(1/VOXEL_SIZE);
+            if (s.mode!=='twist') {
+                softDelta.value.subVectors(tip,s.startTip).multiplyScalar(1/VOXEL_SIZE);
+                return;
+            }
+            // Swing-twist decomposition around the pointing axis at trigger-down.
+            // Unwrap the roll so crossing 180 degrees or changing quaternion sign
+            // cannot reverse the shell or jump to a different turn.
+            readSculptPose(wristPose).premultiply(s.inversePose);
+            if (wristPose.z*wristPose.z+wristPose.w*wristPose.w<1e-8) return;
+            const roll=2*Math.atan2(-wristPose.z,wristPose.w), change=roll-s.previousRoll;
+            s.angle+=Math.atan2(Math.sin(change),Math.cos(change));
+            s.previousRoll=roll;softAngle.value=s.angle;
         }
         function releaseSoftPull() {
             const s=softStroke;if(!s || s.phase!=='drag') return;
             if(xrRight?.visible) sampleSoftMotion(s,readSoftTip());
             const v=softDelta.value;v.set(softRound(v.x),softRound(v.y),softRound(v.z));
-            if(!v.x && !v.y && !v.z){closeSoftPull(s);return;}
-            if (!Number.isFinite(v.lengthSq())) {
-                closeSoftPull(s);softFeedback('Pull exceeds the voxel grid. Use a shorter pull.');return;
+            if(s.mode==='twist' ? Math.abs(s.angle)*s.outer<.25 : !v.x && !v.y && !v.z){closeSoftPull(s);return;}
+            if (!Number.isFinite(v.lengthSq()) || (s.mode==='twist' && !Number.isFinite(s.angle))) {
+                closeSoftPull(s);softFeedback('Controller motion is outside the voxel grid.');return;
             }
             s.phase='bake';s.job=bakeSoftPull(s,v.clone());leftMenuNeedsUpdate=true;
         }
@@ -7991,23 +8150,31 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             }
             if(s.preview){modelGroup.remove(s.preview);for(const mesh of s.preview.children)mesh.geometry.dispose();}
             guideCache.active=guideCache.syms=null;
-            softDelta.value.set(0,0,0);softGuides.visible=false;leftMenuNeedsUpdate=true;s.resolve();
+            softDelta.value.set(0,0,0);softAngle.value=0;softGuides.visible=false;leftMenuNeedsUpdate=true;s.resolve();
         }
         function updateSoftGuides() {
-            const s=softStroke;
+            const smooth=activeTool==='relax', s=smooth?null:softStroke;
             if(s?.phase==='drag' && xrRight?.visible) sampleSoftMotion(s,readSoftTip());
-            if(activeTool!=='softSculpt'||isDropperActive||!xrRight?.visible||
+            if(!isSculptEdit(activeTool)||isDropperActive||!xrRight?.visible||
                 (leftMenuHovered&&leftMenuMesh.visible)||(colorMenuHovered&&colorMenuMesh.visible)){softGuides.visible=false;return;}
             softGuides.visible=true;
             const x=s?s.cx:Math.round(rightTargetLocal.x/VOXEL_SIZE),y=s?s.cy:Math.round(rightTargetLocal.y/VOXEL_SIZE),z=s?s.cz:Math.round(rightTargetLocal.z/VOXEL_SIZE);
-            refreshSoftGuideCopies(s,x,y,z,s?s.syms:activeSymmetries);
+            refreshSoftGuideCopies(s,x,y,z,s?.syms || (smooth && relaxInput?.syms) || activeSymmetries);
             const a=guideCache.axes, v=softDelta.value;
             softOuterGuide.position.set(x,y,z).multiplyScalar(VOXEL_SIZE);
             softInnerGuide.position.set(x+a[0]*v.x+a[1]*v.z,y+a[4]*v.y,z+a[2]*v.x+a[3]*v.z).multiplyScalar(VOXEL_SIZE);
             const options=s || softSettings;
-            softInnerGuide.scale.setScalar(options.inner*VOXEL_SIZE);softOuterGuide.scale.setScalar(options.outer*VOXEL_SIZE);
-            softCopyInner.material.uniforms.radius.value=options.inner;softCopyOuter.material.uniforms.radius.value=options.outer;
-            softCopyInner.visible=softCopyOuter.visible=softCopyGeo.instanceCount>0;
+            const radius=smooth?(relaxInput || relaxSettings).radius:options.outer;
+            softInnerGuide.scale.setScalar(options.inner*VOXEL_SIZE);softOuterGuide.scale.setScalar(radius*VOXEL_SIZE);
+            softCopyInner.material.uniforms.radius.value=options.inner;softCopyOuter.material.uniforms.radius.value=radius;
+            softInnerGuide.visible=!smooth;softCopyInner.visible=!smooth && softCopyGeo.instanceCount>0;
+            softCopyOuter.visible=softCopyGeo.instanceCount>0;
+            twistGuide.visible=!smooth && options.mode==='twist';
+            if (twistGuide.visible) {
+                twistGuide.position.copy(softOuterGuide.position);twistGuide.scale.copy(softInnerGuide.scale);
+                if (s) twistGuide.quaternion.copy(s.startPose).multiply(wristPose.setFromAxisAngle(forwardAxis,s.angle));
+                else readSculptPose(twistGuide.quaternion);
+            }
         }
         function* bakeSoftPull(s,delta) {
             const pages=yield* rasterSoftPull(s,delta);
@@ -8056,8 +8223,341 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 } while(performance.now()<deadline);
             } catch(error){
                 currentStrokeChanges=null;s.history?.replay(true);closeSoftPull(s);
-                softFeedback(error instanceof RangeError?error.message:'Pull could not be applied. Original voxels restored.');
+                softFeedback(error instanceof RangeError?error.message:'Soft Sculpt could not finish. Original voxels restored.');
                 console.warn('Soft Sculpt:',error);
+            } finally {
+                currentStrokeChanges=previous;currentStrokeVoxelTracker=previousTracker;
+            }
+        }
+
+        // Every dab reads a two-cell halo of the original surface. All reflected
+        // copies share this snapshot and a cell receives the strongest dab once.
+        const RELAX_ROW=SOFT_TILE+4, RELAX_PLANE=RELAX_ROW*RELAX_ROW;
+        const relaxAxes=[1,RELAX_ROW,RELAX_PLANE], relaxFaces=[1,-1,RELAX_ROW,-RELAX_ROW,RELAX_PLANE,-RELAX_PLANE];
+        const relaxEdges=[], relaxCorners=[], relaxKernels=new Map();
+        const relaxOffsets=[], relaxLinks=[], relaxFaceSites=[12,14,10,16,4,22];
+        for(let z=-1;z<=1;z++) for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++) {
+            const order=Math.abs(x)+Math.abs(y)+Math.abs(z), offset=x+y*RELAX_ROW+z*RELAX_PLANE;
+            if(order===2) relaxEdges.push(offset);
+            if(order===3) relaxCorners.push(offset);
+            const i=relaxOffsets.length,neighbors=[];
+            relaxOffsets.push(offset);
+            if(x>-1) neighbors.push(i-1);if(x<1) neighbors.push(i+1);
+            if(y>-1) neighbors.push(i-3);if(y<1) neighbors.push(i+3);
+            if(z>-1) neighbors.push(i-9);if(z<1) neighbors.push(i+9);
+            relaxLinks.push(neighbors);
+        }
+        function relaxKeepsConnection(cells,p,faces,queue) {
+            if(faces<2) return true;
+            // Every previously attached face must remain reachable around the
+            // removed center. A narrow bridge or spoke otherwise gets severed.
+            const start=relaxFaceSites.find(i=>cells[p+relaxOffsets[i]]);
+            let seen=(1<<13)|(1<<start), head=0,tail=1;
+            queue[0]=start;
+            while(head<tail) {
+                for(const q of relaxLinks[queue[head++]]) {
+                    if((seen&(1<<q)) || !cells[p+relaxOffsets[q]]) continue;
+                    seen|=1<<q;queue[tail++]=q;
+                }
+            }
+            return relaxFaceSites.every(i=>!cells[p+relaxOffsets[i]] || (seen&(1<<i)));
+        }
+        function relaxKernel(radius) {
+            if(relaxKernels.has(radius)) return relaxKernels.get(radius);
+            const weights=new Uint8Array(radius*radius+1);
+            for(let d=0;d<weights.length;d++) {
+                const t=Math.min(1,Math.max(0,(1-Math.sqrt(d)/(radius+.5))/.65));
+                weights[d]=Math.max(1,Math.round(255*t*t*(3-2*t)));
+            }
+            relaxKernels.set(radius,weights);return weights;
+        }
+        function relaxHasChunk(x0,y0,z0,x1,y1,z1) {
+            for(let z=Math.max(-32768,z0>>5);z<=Math.min(32767,z1>>5);z++)
+                for(let y=Math.max(-32768,y0>>5);y<=Math.min(32767,y1>>5);y++)
+                    for(let x=Math.max(-32768,x0>>5);x<=Math.min(32767,x1>>5);x++)
+                        if(getChunkFast(x,y,z)?.layers.some(l=>l?.count)) return true;
+            return false;
+        }
+        function* relaxTiles(s,point) {
+            const r=s.radius,r2=r*r,kernel=relaxKernel(r),tiles=new Map();
+            const near=(x,y,z)=>relaxHasChunk(x-r-2,y-r-2,z-r-2,x+r+2,y+r+2,z+r+2);
+            const centers=yield* softCenters(point.x,point.y,point.z,s.syms,Infinity,near);
+            let work=0;
+            for(const c of centers) {
+                for(let tz=Math.max(-131072,(c.z-r)>>3);tz<=Math.min(131071,(c.z+r)>>3);tz++)
+                    for(let ty=Math.max(-131072,(c.y-r)>>3);ty<=Math.min(131071,(c.y+r)>>3);ty++)
+                        for(let tx=Math.max(-131072,(c.x-r)>>3);tx<=Math.min(131071,(c.x+r)>>3);tx++) {
+                            if((++work&31)===0) yield;
+                            const x=tx*8,y=ty*8,z=tz*8,key=tx+','+ty+','+tz;
+                            let tile=tiles.get(key);
+                            if(!tile && !relaxHasChunk(x-2,y-2,z-2,x+9,y+9,z+9)) continue;
+                            for(let iz=Math.max(0,c.z-r-z);iz<=Math.min(7,c.z+r-z);iz++) {
+                                const dz=z+iz-c.z;
+                                for(let iy=Math.max(0,c.y-r-y);iy<=Math.min(7,c.y+r-y);iy++) {
+                                    const dy=y+iy-c.y, plane=dy*dy+dz*dz;
+                                    if(plane>r2) continue;
+                                    const span=Math.floor(Math.sqrt(r2-plane)), lo=Math.max(0,c.x-span-x),hi=Math.min(7,c.x+span-x);
+                                    if(lo>hi) continue;
+                                    if(!tile) {
+                                        tile={x,y,z,weights:new Uint8Array(512),x0:7,y0:7,z0:7,x1:0,y1:0,z1:0};
+                                        tiles.set(key,tile);
+                                    }
+                                    tile.x0=Math.min(tile.x0,lo);tile.x1=Math.max(tile.x1,hi);
+                                    tile.y0=Math.min(tile.y0,iy);tile.y1=Math.max(tile.y1,iy);
+                                    tile.z0=Math.min(tile.z0,iz);tile.z1=Math.max(tile.z1,iz);
+                                    const row=iy*8+iz*64;
+                                    for(let ix=lo;ix<=hi;ix++) {
+                                        const dx=x+ix-c.x;
+                                        tile.weights[row+ix]=Math.max(tile.weights[row+ix],kernel[plane+dx*dx]);
+                                    }
+                                }
+                            }
+                        }
+            }
+            return tiles;
+        }
+        function* readRelaxTile(tile,cells) {
+            cells.fill(0);
+            for(let iz=tile.z0-2;iz<=tile.z1+2;iz++) {
+                const z=tile.z+iz;
+                if(z < -1048576 || z > 1048575) continue;
+                for(let iy=tile.y0-2;iy<=tile.y1+2;iy++) {
+                    const y=tile.y+iy;
+                    if(y < -1048576 || y > 1048575) continue;
+                    const row=(iy+2)*RELAX_ROW+(iz+2)*RELAX_PLANE;
+                    const start=Math.max(-1048576,tile.x+tile.x0-2),end=Math.min(1048575,tile.x+tile.x1+2);
+                    for(let x=start;x<=end;) {
+                        const chunk=getChunkFast(x>>5,y>>5,z>>5),last=Math.min(end,x|31);
+                        if(chunk) for(let gx=x;gx<=last;gx++) cells[row+gx-tile.x+2]=stateInChunk(chunk,(gx&31)|((y&31)<<5)|((z&31)<<10));
+                        x=last+1;
+                    }
+                }
+                if((iz&3)===0) yield;
+            }
+        }
+
+        const RELAX_TRIM=1000;
+        // Project a thin patch onto each plausible grid plane. A supported
+        // median-height move carries the original sample into an empty column.
+        // Planar trimming is limited to sheet corners and backed edge spurs.
+        function relaxSheetStep(cells,p,trim) {
+            let best=0,decision=null;
+            for(let axis=0;axis<3;axis++) {
+                const n=relaxAxes[axis],u=relaxAxes[(axis+1)%3],v=relaxAxes[(axis+2)%3];
+                if(cells[p+n] || cells[p-n]) continue;
+                let low=0,flat=0,high=0,alongU=false,alongV=false;
+                for(let dv=-1;dv<=1;dv++) for(let du=-1;du<=1;du++) {
+                    if(!du && !dv) continue;
+                    const q=p+du*u+dv*v, weight=du && dv?1:2;
+                    const mid=cells[q],below=cells[q-n],above=cells[q+n];
+                    if(mid && !below && !above) flat+=weight;
+                    else if(!mid && below && !above && !cells[q-2*n]) low+=weight;
+                    else if(!mid && above && !below && !cells[q+2*n]) high+=weight;
+                    else continue;
+                    if(du && !dv) alongU=true;
+                    if(dv && !du) alongV=true;
+                }
+                const support=low+flat+high;
+                if(support<4 || support<best) continue;
+                let action=0;
+                // Retain a center vote to prevent alternating sheet heights from
+                // swapping back and forth under a stationary brush.
+                const majority=Math.max(Math.floor((support+4)/2)+1,Math.ceil(12-trim));
+                if(alongU && alongV && high>=majority) action=n;
+                else if(alongU && alongV && low>=majority) action=-n;
+                else if(!low && !high && flat<=trim) {
+                    const backed=(a,b)=>cells[p+a] && cells[p+a+b] && (cells[p+b] || cells[p+a-b]);
+                    if(backed(u,v)||backed(-u,v)||backed(u,-v)||backed(-u,-v)||
+                       backed(v,u)||backed(-v,u)||backed(v,-u)||backed(-v,-u)) action=RELAX_TRIM;
+                }
+                if(support>best) {best=support;decision=action;}
+                else if(decision!==action) decision=0;
+            }
+            return decision;
+        }
+        function relaxSheetHole(cells,p,trim) {
+            for(let axis=0;axis<3;axis++) {
+                const n=relaxAxes[axis],u=relaxAxes[(axis+1)%3],v=relaxAxes[(axis+2)%3];
+                if(cells[p+n] || cells[p-n]) continue;
+                const flat=q=>cells[q] && !cells[q-n] && !cells[q+n] ? 1:0;
+                const a=flat(p+u)+flat(p-u),b=flat(p+v)+flat(p-v);
+                if(!a || !b) continue;
+                const score=2*(a+b)+flat(p+u+v)+flat(p+u-v)+flat(p-u+v)+flat(p-u-v);
+                if(score>=Math.max(7,12-trim)) return true;
+            }
+            return false;
+        }
+        function relaxBulkSupport(cells,p) {
+            for(let axis=0;axis<3;axis++) {
+                const n=relaxAxes[axis],u=relaxAxes[(axis+1)%3],v=relaxAxes[(axis+2)%3];
+                for(let sign=-1;sign<=1;sign+=2) {
+                    const q=p+sign*n;
+                    if(!cells[q]) continue;
+                    if(Number(!!cells[q-u])+Number(!!cells[q+u])+Number(!!cells[q-v])+Number(!!cells[q+v])>=3) return true;
+                    for(let du=-u;du<=u;du+=2*u) for(let dv=-v;dv<=v;dv+=2*v)
+                        if(cells[p+du]&&cells[p+dv]&&cells[p+du+dv]&&cells[q+du]&&cells[q+dv]&&cells[q+du+dv]) return true;
+                }
+            }
+            return false;
+        }
+        function relaxFillState(cells,p) {
+            // Fill with an actual adjacent material and color. The vote and
+            // tie-break are independent of reflection and traversal order.
+            let best=0,most=0;
+            for(const f of relaxFaces) {
+                const state=cells[p+f];if(!state) continue;
+                let votes=0;
+                for(const other of relaxFaces) if(cells[p+other]===state) votes++;
+                if(votes>most || (votes===most && state<best)) {best=state;most=votes;}
+            }
+            return best;
+        }
+        function* relaxDab(s,point) {
+            if(!totalActiveVoxels) return 0;
+            const tiles=yield* relaxTiles(s,point), cells=new Uint32Array(RELAX_PLANE*RELAX_ROW);
+            const moves=new Map(), edits=[], connectivityQueue=new Uint8Array(27), perStrength=[0,19,23,27];
+            for(const tile of tiles.values()) {
+                yield* readRelaxTile(tile,cells);
+                for(let iz=tile.z0;iz<=tile.z1;iz++) for(let iy=tile.y0;iy<=tile.y1;iy++) {
+                    for(let ix=tile.x0;ix<=tile.x1;ix++) {
+                        const weight=tile.weights[ix+8*iy+64*iz];
+                        if(!weight) continue;
+                        const p=ix+2+(iy+2)*RELAX_ROW+(iz+2)*RELAX_PLANE, before=cells[p];
+                        let faces=0;
+                        for(const f of relaxFaces) if(cells[p+f]) faces++;
+                        if((before && faces===6) || (!before && !faces)) continue;
+                        const x=tile.x+ix,y=tile.y+iy,z=tile.z+iz;
+                        const trim=(2+s.strength)*weight/255, cutoff=perStrength[s.strength]*weight/255;
+                        if(before && s.preserveThickness) {
+                            const step=relaxSheetStep(cells,p,trim);
+                            if(step!==null) {
+                                if(step && !relaxKeepsConnection(cells,p,faces,connectivityQueue)) continue;
+                                if(step===RELAX_TRIM) edits.push(x,y,z,0);
+                                else if(step) {
+                                    const nx=x+(Math.abs(step)===1?Math.sign(step):0);
+                                    const ny=y+(Math.abs(step)===RELAX_ROW?Math.sign(step):0);
+                                    const nz=z+(Math.abs(step)===RELAX_PLANE?Math.sign(step):0);
+                                    const dest=tiles.get((nx>>3)+','+(ny>>3)+','+(nz>>3));
+                                    if(dest?.weights[(nx&7)+8*(ny&7)+64*(nz&7)]) {
+                                        const key=nx+','+ny+','+nz;
+                                        moves.set(key,moves.has(key)?null:[x,y,z,nx,ny,nz,before]);
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                        let score=4*faces;
+                        for(const f of relaxEdges) if(cells[p+f]) score+=2;
+                        for(const f of relaxCorners) if(cells[p+f]) score++;
+                        if(before) {
+                            if(score<=cutoff && (!s.preserveThickness ||
+                                (relaxBulkSupport(cells,p) && relaxKeepsConnection(cells,p,faces,connectivityQueue)))) edits.push(x,y,z,0);
+                        } else {
+                            let fill=score>=56-cutoff;
+                            if(s.preserveThickness) {
+                                // The empty layer between two thin parallel panels
+                                // is air even when the occupancy kernel is dense.
+                                if(fill) fill=!relaxAxes.some(n=>cells[p-n]&&cells[p+n]&&!cells[p-2*n]&&!cells[p+2*n]) && relaxBulkSupport(cells,p);
+                                if(!fill && trim>=1) fill=relaxSheetHole(cells,p,trim);
+                            }
+                            if(fill) edits.push(x,y,z,relaxFillState(cells,p));
+                        }
+                    }
+                    if((iy&1)===0) yield;
+                }
+            }
+            // Sheet moves reserve their empty targets. Ambiguous moves stay in
+            // place, and copied brushes never consume another copy's new voxels.
+            s.applying=true;
+            let changed=0,work=0;
+            for(const move of moves.values()) {
+                if(move) {
+                    writeVoxelState(move[0],move[1],move[2],0);
+                    writeVoxelState(move[3],move[4],move[5],move[6]);changed+=2;
+                }
+                if((++work&63)===0) yield;
+            }
+            for(let i=0;i<edits.length;i+=4) {
+                const x=edits[i],y=edits[i+1],z=edits[i+2],state=edits[i+3];
+                if(!state || !voxelStateAt(x,y,z)) {writeVoxelState(x,y,z,state);changed++;}
+                if((++work&63)===0) yield;
+            }
+            s.applying=false;
+            return changed;
+        }
+
+        const relaxPoint=new THREE.Vector3();
+        function readRelaxPoint() {
+            return relaxPoint.copy(readSoftTip()).multiplyScalar(1/VOXEL_SIZE).round();
+        }
+        function startRelaxStroke() {
+            if(relaxInput?.holding || !xrRight?.visible) return;
+            const point=readRelaxPoint();
+            const s={...relaxSettings,syms:activeSymmetries,spacing:Math.max(1,relaxSettings.radius*.45),
+                cursor:point.clone(),sample:point.clone(),lastTip:point.clone(),tipSince:performance.now(),
+                path:[],head:0,first:true,holding:true,settled:false,
+                history:new StrokeBuffer(),tracker:new Map(),job:null,nextPass:0};
+            s.finished=new Promise(resolve=>{s.resolve=resolve;});
+            if(relaxInput) relaxInput.next=s; else relaxStroke=s;
+            relaxInput=s;
+        }
+        function sampleRelaxPath(s,force) {
+            if(!s.holding || !xrRight?.visible) return;
+            const point=readRelaxPoint(), d2=s.sample.distanceToSquared(point);
+            const now=performance.now();
+            if(!s.lastTip.equals(point)) {s.lastTip.copy(point);s.tipSince=now;}
+            if(!d2 || (!force && d2<s.spacing*s.spacing && now-s.tipSince<100)) return;
+            s.path.push(point.clone());s.sample.copy(point);
+        }
+        function endRelaxStroke(sample=false) {
+            const s=relaxInput;
+            if(!s?.holding) return;
+            if(sample) sampleRelaxPath(s,true);
+            s.holding=false;
+        }
+        function nextRelaxPoint(s) {
+            if(s.first) {s.first=false;return relaxPoint.copy(s.cursor);}
+            if(s.head<s.path.length) {
+                const next=s.path[s.head],distance=s.cursor.distanceTo(next);
+                if(distance<=s.spacing+.001) {
+                    s.cursor.copy(next);s.head++;
+                    if(s.head>=64) {s.path.splice(0,s.head);s.head=0;}
+                } else s.cursor.lerp(next,s.spacing/distance);
+                return relaxPoint.copy(s.cursor).round();
+            }
+            if(s.holding && !s.settled && performance.now()>=s.nextPass) return relaxPoint.copy(s.cursor).round();
+            return null;
+        }
+        function finishRelaxStroke(s,commit) {
+            if(commit && s.history.count) {
+                undoStack.push(s.history);
+                if(undoStack.length>MAX_UNDO_STEPS) spareStrokeBuffer=undoStack.shift();
+                redoStack.length=0;rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
+            }
+            s.tracker.clear();relaxStroke=s.next || null;
+            if(relaxInput===s) relaxInput=null;
+            s.resolve();
+        }
+        function pumpRelaxStroke() {
+            const s=relaxStroke;
+            if(!s) return;
+            if(relaxInput?.holding) sampleRelaxPath(relaxInput,false);
+            const previous=currentStrokeChanges, previousTracker=currentStrokeVoxelTracker,deadline=performance.now()+softFrameBudget;
+            try {
+                currentStrokeChanges=s.history;currentStrokeVoxelTracker=s.tracker;
+                do {
+                    if(!s.job) {
+                        const point=nextRelaxPoint(s);
+                        if(!point) {if(!s.holding) finishRelaxStroke(s,true);return;}
+                        // The generator retains its point while subsequent frames sample the hand.
+                        s.job=relaxDab(s,point.clone());
+                    }
+                    const step=s.job.next();
+                    if(step.done) {s.job=null;s.settled=!step.value;s.nextPass=performance.now()+150;}
+                } while(performance.now()<deadline);
+            } catch(error) {
+                currentStrokeChanges=null;s.history.replay(true);finishRelaxStroke(s,false);
+                softFeedback('Smoothing stopped. Original voxels restored.');console.warn('Smooth / Relax',error);
             } finally {
                 currentStrokeChanges=previous;currentStrokeVoxelTracker=previousTracker;
             }
@@ -8069,6 +8569,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
 
         function performUndo() {
+            if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performUndo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
             if (softStroke) { softStroke.finished.then(performUndo); return; }
             if (hasSelection) cancelSelection();
@@ -8086,6 +8587,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         }
 
         function performRedo() {
+            if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performRedo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
             if (softStroke) { softStroke.finished.then(performRedo); return; }
             if (hasSelection) cancelSelection();
@@ -8123,7 +8625,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     handleGlobalMenuClick(Math.floor(globalMenuUV.x * 512), Math.floor((1 - globalMenuUV.y) * 1024));
                     return;
                 }
-                if (activeTool==='softSculpt') { leftUtilityPress=true; return; }
+                if (isSculptEdit(activeTool)) { leftUtilityPress=true; return; }
                 if (activeTool === 'line') {
                     lineAnchor.copy(leftTargetLocal);
                     leftUtilityPress = lineAnchorHeld = true;
@@ -8132,13 +8634,17 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 }
             }
 
-            if (softStroke && softStroke.phase!=='drag') {
+            const sculptPress=this===xrRight && isSculptEdit(activeTool) && !isDropperActive &&
+                !(leftMenuHovered && leftMenuMesh.visible) && !(colorMenuHovered && colorMenuMesh.visible);
+            if (sculptPress && activeTool==='relax' && !softStroke) {
+                softRightPress=true;softNotice='';startRelaxStroke();return;
+            }
+            if ((softStroke && softStroke.phase!=='drag') || relaxStroke) {
                 if (this===xrRight) softRightPress=true;
                 else if (this===xrLeft) leftUtilityPress=true;
                 return;
             }
-            if (this===xrRight && activeTool==='softSculpt' && !isDropperActive &&
-                !(leftMenuHovered && leftMenuMesh.visible) && !(colorMenuHovered && colorMenuMesh.visible)) {
+            if (sculptPress) {
                 softRightPress=true;
                 softNotice='';
                 startSoftPull();
@@ -8338,7 +8844,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         function onSelectEnd(event) {
             if (this===xrRight && softRightPress) {
                 softRightPress=false;
-                releaseSoftPull();
+                if(relaxStroke) endRelaxStroke(true); else releaseSoftPull();
                 return;
             }
             if (this === xrLeft && leftUtilityPress) {
@@ -8422,6 +8928,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
                 if (controller===xrRight) {
+                    endRelaxStroke();
                     if (softStroke?.phase==='drag') closeSoftPull(softStroke);
                     softRightPress=softGuides.visible=false;
                 }
@@ -8441,6 +8948,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             });
         }
         renderer.xr.addEventListener('sessionend', () => {
+            endRelaxStroke();
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
             softRightPress=softGuides.visible=false;
             cursorLeft.visible = cursorRight.visible = false;
@@ -8677,7 +9185,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     } else {
                         cursorLeft.quaternion.identity();
                     }
-                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible && activeTool!=='softSculpt'; 
+                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible && !isSculptEdit(activeTool);
                 } else cursorLeft.visible=false;
                 
                 if(xrRight){ 
@@ -8691,7 +9199,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     } else {
                         cursorRight.quaternion.identity();
                     }
-                    cursorRight.updateMatrix(); cursorRight.visible=xrRight.visible && (activeTool!=='softSculpt' || isDropperActive); 
+                    cursorRight.updateMatrix(); cursorRight.visible=xrRight.visible && (!isSculptEdit(activeTool) || isDropperActive);
 
                     worldGroup.getWorldQuaternion(tempQuat2).invert();
                     xrRight.getWorldQuaternion(currentGradientQuat);
@@ -8765,7 +9273,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                         selectionGroup.updateMatrix();
                     }
                 } else cursorRight.visible=false;
-                if (activeTool==='softSculpt') updateSoftGuides();
+                if (isSculptEdit(activeTool)) updateSoftGuides();
                 
                 if(xrRight&&isDrawing){ 
                     hideAllPreviews();
@@ -9031,7 +9539,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 }
 
                 if(hasSelection) updatePreviews(); else if(previewGroups.length>0&&previewGroups[0].visible) for(let g of previewGroups) g.visible=false;
-                const showM=activeTool!=='select' && activeTool!=='softSculpt', showRM=showM&&!isColorPicking;
+                const showM=activeTool!=='select' && !isSculptEdit(activeTool), showRM=showM&&!isColorPicking;
 
 
                 if(needsSync(cursorLeft,showM)) syncMirrorProxies(cursorLeft,getMirrorProxies(cursorLeft),showM); if(needsSync(cursorRight,showRM)) syncMirrorProxies(cursorRight,getMirrorProxies(cursorRight),showRM); if(needsSync(boxPreviewMesh,showM)) syncMirrorProxies(boxPreviewMesh,getMirrorProxies(boxPreviewMesh),showM); if(needsSync(spherePreviewMesh,showM)) syncMirrorProxies(spherePreviewMesh,getMirrorProxies(spherePreviewMesh),showM);
@@ -9045,7 +9553,8 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 
             }
             if (softStroke) pumpSoftPull();
-            if (softStroke?.phase!=='apply') flushDirtyChunks();
+            if (relaxStroke) pumpRelaxStroke();
+            if (softStroke?.phase!=='apply' && !relaxStroke?.applying) flushDirtyChunks();
             updateSurfaceDisplay(performance.now());
             renderer.render(scene, camera);
 
