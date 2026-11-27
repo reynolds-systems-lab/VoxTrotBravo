@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.18
+    VoxTrotBravo v4.19
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.18</title>
+    <title>VoxTrotBravo v4.19</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -57,13 +57,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.18</h2>
+        <h2>VoxTrotBravo v4.19</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.18</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.19</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
@@ -502,7 +502,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             lastArcPoints.length = 0;
             leftMenuNeedsUpdate = rightMenuNeedsUpdate = true;
         }
-        let lastArcPoints = [];    // Cache for sheet extrusion
+        let lastArcPoints = [], nextSheetPoints = [];
+        const previewArcPoints = [], previewArcUp = new THREE.Vector3();
 
 
 
@@ -2124,15 +2125,49 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
         lineWireframeMesh.visible = false;
         worldGroup.add(lineWireframeMesh, linePreviewMesh);       
         const DEFAULT_ARC_UP = new THREE.Vector3(0, 1, 0);
-        function updateLinePreviewFromPoints(points, isPainting, arcUp = DEFAULT_ARC_UP) {
-            const segCount = Math.max(0, points.length - 1);
-            const totalFloats = segCount * 24 * 3;
+        function linePreviewAttribute(totalFloats) {
             let posAttr = lineWireframeMesh.geometry.getAttribute('position');
             if (!posAttr || posAttr.array.length < totalFloats) {
                 posAttr = new THREE.BufferAttribute(new Float32Array(Math.max(totalFloats, 2400 * 3)), 3);
                 posAttr.setUsage(THREE.DynamicDrawUsage);
                 lineWireframeMesh.geometry.setAttribute('position', posAttr);
             }
+            return posAttr;
+        }
+        const linePreviewBox = new THREE.Box3();
+        function showLinePreview(attribute,floats,points,other,padding,isPainting) {
+            attribute.clearUpdateRanges();
+            if (floats) attribute.addUpdateRange(0,floats);
+            attribute.needsUpdate=true;
+            const geo=lineWireframeMesh.geometry;
+            geo.setDrawRange(0,floats/3);
+            linePreviewBox.setFromPoints(points);
+            if (other) for (const point of other) linePreviewBox.expandByPoint(point);
+            linePreviewBox.getBoundingSphere(geo.boundingSphere ||= new THREE.Sphere());
+            geo.boundingSphere.radius+=padding;
+            lineWireframeMesh.visible=true;
+            if (isPainting) lineWireframeMesh.material.color.copy(slotColors[activeMatSlot][activeColorSubSlot]);
+            else lineWireframeMesh.material.color.setHex(0xff0055);
+            linePreviewMesh.visible=false;
+        }
+        function updatePointSheetPreview(previous,current) {
+            const last=current.length-1, floats=(4*last+8)*3;
+            const attr=linePreviewAttribute(floats), arr=attr.array;
+            let i=0;
+            function edge(a,b) {
+                a.toArray(arr,i); b.toArray(arr,i+3); i+=6;
+            }
+            for (let j=0; j<last; j++) {
+                edge(previous[j],previous[j+1]);
+                edge(current[j],current[j+1]);
+            }
+            edge(previous[0],current[0]); edge(previous[last],current[last]);
+            edge(previous[0],current[last]); edge(previous[last],current[0]);
+            showLinePreview(attr,i,current,previous,0,true);
+        }
+        function updateLinePreviewFromPoints(points, isPainting, arcUp = DEFAULT_ARC_UP) {
+            const segCount = Math.max(0, points.length - 1);
+            const posAttr=linePreviewAttribute(segCount*24*3);
             const arr = posAttr.array;
             let ptr = 0;
             const r = (lineRadius() - 0.5) * VOXEL_SIZE;
@@ -2164,15 +2199,7 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
                 }
             }
             
-            posAttr.clearUpdateRanges();
-            if (ptr > 0) posAttr.addUpdateRange(0, ptr);
-            posAttr.needsUpdate = true;
-            lineWireframeMesh.geometry.setDrawRange(0, ptr / 3);
-            lineWireframeMesh.visible = true;
-            if (isPainting) lineWireframeMesh.material.color.copy(slotColors[activeMatSlot][activeColorSubSlot]);
-            else lineWireframeMesh.material.color.setHex(0xff0055);
-
-            linePreviewMesh.visible = false;
+            showLinePreview(posAttr,ptr,points,null,Math.SQRT2*r,isPainting);
         }
 
 
@@ -3313,18 +3340,18 @@ if (cy >= 60 && cy <= 90) {
                 }
             } else if (activeTool === 'line') {
                 if (cy >= 45 && cy <= 85) {
-                    if (cx >= 50 && cx <= 250) { lineMode = 'one-hand'; if (lineDrawMode === 'sheet') { lineDrawMode = 'stroke'; lastArcPoints = []; } }
+                    if (cx >= 50 && cx <= 250) { lineMode = 'one-hand'; if (lineDrawMode === 'sheet') { lineDrawMode = 'stroke'; lastArcPoints.length = 0; } }
                     if (cx >= 262 && cx <= 462) lineMode = 'two-hand';
                 } 
                 else if (cy >= 90 && cy <= 130) { 
-                    if (cx >= 50 && cx <= 190) { lineDrawMode = 'stroke'; lastArcPoints = []; }
-                    if (cx >= 200 && cx <= 340) { lineDrawMode = 'sheet'; lineMode = 'two-hand'; lastArcPoints = []; }
+                    if (cx >= 50 && cx <= 190) { lineDrawMode = 'stroke'; lastArcPoints.length = 0; }
+                    if (cx >= 200 && cx <= 340) { lineDrawMode = 'sheet'; lineMode = 'two-hand'; lastArcPoints.length = 0; }
                     if (cx >= 350 && cx <= 470 && lineDrawMode === 'sheet') {
                         lineSheetType = (lineSheetType === 'continuous') ? 'point' : 'continuous';
-                        lastArcPoints = []; // Reset point memory when switching
+                        lastArcPoints.length = 0; // Reset point memory when switching
                     }
                 }  
-                else if (cy >= 135 && cy <= 175) { if (cx >= 50 && cx <= 250) { if (lineType !== 'straight') { lineType = 'straight'; lastArcPoints = []; } } if (cx >= 262 && cx <= 462) { if (lineType !== 'arc') { lineType = 'arc'; lastArcPoints = []; } } }  
+                else if (cy >= 135 && cy <= 175) { if (cx >= 50 && cx <= 250) { if (lineType !== 'straight') { lineType = 'straight'; lastArcPoints.length = 0; } } if (cx >= 262 && cx <= 462) { if (lineType !== 'arc') { lineType = 'arc'; lastArcPoints.length = 0; } } }  
                 else if (cy >= 180 && cy <= 220) { if (cx >= 50 && cx <= 250) arcControlMode = 'dynamic'; if (cx >= 262 && cx <= 462) arcControlMode = 'manual'; }
                 else if (cy >= 310 && cy <= 350) { 
                     if (lineDrawMode === 'sheet' && lineSheetType === 'point' && cx >= 140 && cx <= 372) {
@@ -5649,13 +5676,18 @@ if (cy >= 60 && cy <= 90) {
         }
 
 
+        function copyLinePair(out,a,b) {
+            (out[0] ||= new THREE.Vector3()).copy(a);
+            (out[1] ||= new THREE.Vector3()).copy(b);
+            out.length=2;
+        }
+
         function calculateArcPoints(p1, p2, ctrlL, ctrlR, outPoints, fixedSteps = 0) {
             tempArcMid.addVectors(p1, p2).multiplyScalar(0.5);
             tempArcDiff.subVectors(p2, p1);
             const dist = tempArcDiff.length();
             if (dist < 0.0001) {
-                outPoints.length = 0;
-                outPoints.push(p1.clone(), p2.clone());
+                copyLinePair(outPoints,p1,p2);
                 return tempArcBulgeVec.copy(lastValidArcBulgeVec);
             }
             tempArcLineDir.copy(tempArcDiff).divideScalar(dist);
@@ -5691,22 +5723,18 @@ if (cy >= 60 && cy <= 90) {
             tempArcCtrlPt.copy(tempArcMid).addScaledVector(tempArcBulgeVec, dist * 0.5 * arcBulge);
             
             const steps = fixedSteps > 0 ? fixedSteps : Math.min(100, Math.max(10, Math.ceil(dist / (VOXEL_SIZE * 2))));
-            outPoints.length = 0;
-            if (!calculateArcPoints._pool) calculateArcPoints._pool = [];
-            const pool = calculateArcPoints._pool;
             for (let i = 0; i <= steps; i++) {
                 const t = i / steps;
                 const invT = 1 - t;
                 const b0 = invT * invT, b1 = 2 * invT * t, b2 = t * t;
-                let pt = pool[i];
-                if (!pt) { pt = new THREE.Vector3(); pool[i] = pt; }
+                const pt = outPoints[i] ||= new THREE.Vector3();
                 pt.set(
                     b0 * p1.x + b1 * tempArcCtrlPt.x + b2 * p2.x,
                     b0 * p1.y + b1 * tempArcCtrlPt.y + b2 * p2.y,
                     b0 * p1.z + b1 * tempArcCtrlPt.z + b2 * p2.z
                 );
-                outPoints.push(pt);
             }
+            outPoints.length=steps+1;
             return tempArcBulgeVec; 
         }
 
@@ -6694,63 +6722,211 @@ if (cy >= 60 && cy <= 90) {
             for (let i=0; i<=steps; i++) { tempPos.lerpVectors(start, end, i/steps); const gx=Math.round(tempPos.x/VOXEL_SIZE), gy=Math.round(tempPos.y/VOXEL_SIZE), gz=Math.round(tempPos.z/VOXEL_SIZE); if(gx!==lastGx||gy!==lastGy||gz!==lastGz){ placePaintVoxels(tempPos, actionOverride); lastGx=gx; lastGy=gy; lastGz=gz; } }
         }
 
-        function drawSheetQuad(pL1, pR1, pL2, pR2, isP, thick, uStart = 0, uEnd = 1) {
-            // Calculate bounds dynamically from the quad points to ensure gradients are localized to the specific sheet
-            const minX = Math.round(Math.min(pL1.x, pR1.x, pL2.x, pR2.x) / VOXEL_SIZE);
-            const maxX = Math.round(Math.max(pL1.x, pR1.x, pL2.x, pR2.x) / VOXEL_SIZE);
-            const minY = Math.round(Math.min(pL1.y, pR1.y, pL2.y, pR2.y) / VOXEL_SIZE);
-            const maxY = Math.round(Math.max(pL1.y, pR1.y, pL2.y, pR2.y) / VOXEL_SIZE);
-            const minZ = Math.round(Math.min(pL1.z, pR1.z, pL2.z, pR2.z) / VOXEL_SIZE);
-            const maxZ = Math.round(Math.max(pL1.z, pR1.z, pL2.z, pR2.z) / VOXEL_SIZE);
+        // Sheet radius is one voxel. Walk the same 0.15-voxel sample lattice as
+        // earlier projects, in V/U order, but emit whole runs between cell crossings.
+        const sheetAxes = [['x','y','z'], ['y','z','x'], ['z','x','y']];
+        const sheetSpacing = VOXEL_SIZE * 0.15;
 
-            const distL = pL1.distanceTo(pL2), distR = pR1.distanceTo(pR2);
-            const stepsV = Math.max(1, Math.ceil(Math.max(distL, distR) / (VOXEL_SIZE * 0.15)));
-            const r = thick - 1, rSq = (r + 0.1) * (r + 0.1);
-            
-            let lastX = Infinity, lastY = Infinity, lastZ = Infinity;
-            const centers = r > 0 ? new Set() : null;
-            fillVisited.clear(); 
-            const isInside = (dx,dy,dz) => strokeSettings.line.shape==='sphere' ? (dx*dx+dy*dy+dz*dz <= rSq) : (Math.abs(dx) <= r && Math.abs(dy) <= r && Math.abs(dz) <= r);
-
-            for (let v = 0; v <= stepsV; v++) {
-                sheetPosL.copy(pL1).lerp(pL2, v / stepsV); 
-                sheetPosR.copy(pR1).lerp(pR2, v / stepsV); 
-                const distU = sheetPosL.distanceTo(sheetPosR);
-                const stepsU = Math.max(1, Math.ceil(distU / (VOXEL_SIZE * 0.15)));
-
-                for (let u = 0; u <= stepsU; u++) {
-                    tempPos.copy(sheetPosL).lerp(sheetPosR, u / stepsU); 
-                    const cx = Math.round(tempPos.x / VOXEL_SIZE), cy = Math.round(tempPos.y / VOXEL_SIZE), cz = Math.round(tempPos.z / VOXEL_SIZE);
-
-                    if (cx === lastX && cy === lastY && cz === lastZ) continue;
-                    lastX = cx; lastY = cy; lastZ = cz;
-                    if (centers) {
-                        const center = (cx+32768) + (cy+32768)*65536 + (cz+32768)*4294967296;
-                        if (centers.has(center)) continue;
-                        centers.add(center);
-                    }
-                    for (let dx = -r; dx <= r; dx++) {
-                        for (let dy = -r; dy <= r; dy++) {
-                            for (let dz = -r; dz <= r; dz++) {
-                                if (!isInside(dx, dy, dz)) continue;
-                                if (strokeSettings.line.volume === 'shell' && r > 0) {
-                                    const sur = !isInside(dx + 1, dy, dz) || !isInside(dx - 1, dy, dz) || !isInside(dx, dy + 1, dz) || !isInside(dx, dy - 1, dz) || !isInside(dx, dy, dz + 1) || !isInside(dx, dy - 1, dz);
-                                    if (!sur) continue;
-                                }
-                                const hash = (cx+dx+32768) + (cy+dy+32768)*65536 + (cz+dz+32768)*4294967296;
-                                if (!fillVisited.has(hash)) {
-                                    fillVisited.add(hash);
-                                    const uFactor = uStart + (u / stepsU) * (uEnd - uStart);
-                                    const vFactor = v / stepsV; 
-                                    const finalColor = getLineToolColor(cx+dx, cy+dy, cz+dz, minX, maxX, minY, maxY, minZ, maxZ, vFactor, uFactor);
-                                    setVoxel(cx+dx, cy+dy, cz+dz, isP, finalColor, matTypes[activeMatSlot]);
-                                }
-                            }
+        class SheetCoverage {
+            constructor() {
+                this.dense = new Uint32Array(0);
+                this.tiles = new Map();
+                this.spares = [];
+            }
+            begin(lo, hi) {
+                // Pad for a half-cell endpoint rounded on either side by interpolation.
+                this.word0 = (lo[0]-1) >> 5;
+                this.a0 = lo[1]-1;
+                this.b0 = lo[2]-1;
+                this.words = ((hi[0]+1) >> 5) - this.word0 + 1;
+                this.rows = hi[1]-this.a0+2;
+                const count = this.words*this.rows*(hi[2]-this.b0+2);
+                this.useDense = count<=65536;
+                if (this.useDense) {
+                    if (this.dense.length<count) this.dense = new Uint32Array(2**Math.ceil(Math.log2(count)));
+                    else this.dense.fill(0,0,count);
+                }
+                this.lastKey = NaN;
+            }
+            // Each word covers 32 consecutive cells on the major axis.
+            // Return only the requested bits that have never been visited.
+            fresh(word, row, plane, mask) {
+                let bits, index;
+                if (this.useDense) {
+                    bits = this.dense;
+                    index = word - this.word0 + this.words * (row - this.a0 + this.rows * (plane - this.b0));
+                } else {
+                    const key = chunkKey(word, row >> 5, plane >> 5);
+                    if (key !== this.lastKey) {
+                        this.lastKey = key;
+                        this.lastTile = this.tiles.get(key);
+                        if (!this.lastTile) {
+                            this.lastTile = this.spares.pop() || new Uint32Array(1024);
+                            this.tiles.set(key, this.lastTile);
                         }
+                    }
+                    bits = this.lastTile;
+                    index = (row & 31) | ((plane & 31) << 5);
+                }
+                const old = bits[index];
+                bits[index] = old | mask;
+                return mask & ~old;
+            }
+            end() {
+                for (const tile of this.tiles.values()) {
+                    if (this.spares.length>=16) break;
+                    tile.fill(0); this.spares.push(tile);
+                }
+                this.tiles.clear();
+                this.lastTile=null;
+            }
+        }
+
+        const sheetCoverage = new SheetCoverage();
+        class SheetAxis {
+            set(start, end, steps) {
+                this.start = start;
+                this.delta = end - start;
+                this.steps = steps;
+                this.sign = Math.sign(this.delta);
+                this.scale = this.delta ? steps / this.delta : 0;
+                this.first = Math.round(start / VOXEL_SIZE);
+                this.last = this.cell(steps);
+            }
+            cell(i) {
+                return Math.round((this.start + this.delta * (i / this.steps)) / VOXEL_SIZE);
+            }
+            entry(cell, lo) {
+                // A negative-going ray crosses a half-integer strictly after the tie.
+                // Verify the estimate with the original lerp/divide/round operations.
+                const edge = (cell - 0.5 * this.sign) * VOXEL_SIZE;
+                const t = (edge - this.start) * this.scale;
+                const estimate = this.sign > 0 ? Math.ceil(t) : Math.floor(t) + 1;
+                let i = Math.max(lo, Math.min(this.steps, estimate));
+                while (i > lo && (this.cell(i-1) - cell) * this.sign >= 0) i--;
+                while (i < this.steps && (this.cell(i) - cell) * this.sign < 0) i++;
+                return i;
+            }
+            next(cell,lo) {
+                return cell===this.last ? this.steps+1 : this.entry(cell+this.sign,lo);
+            }
+        }
+
+        const sheetMajor = new SheetAxis(), sheetMinorA = new SheetAxis(), sheetMinorB = new SheetAxis();
+
+        function sheetPaint() {
+            const slot = activeMatSlot, material = (matTypes[slot] + 1) << 24;
+            const palette = colorModes[slot];
+            const standard = lineColorMode !== 'wild' && lineColorMode !== 'gradient';
+            const along = lineColorMode === 'gradient' || (standard && palette === 'grad_h');
+            const across = standard && palette === 'grad_v';
+            const constant = standard && (palette === 'solid' || palette === 'shift');
+            // Both UV coordinates are supplied by every sheet sample. Only the
+            // first U or V index that visited a cell can determine its gradient.
+            const paint = {along, across, fixed: null, write: setSymmetricState};
+            if (constant) {
+                paint.fixed = material | voxelRGB(getLineToolColor(0,0,0,0,0,0,0,0,0,0,0));
+            } else if (along || across) {
+                const a=slotColors[slot][0], b=slotColors[slot][1];
+                const dr=b.r-a.r, dg=b.g-a.g, db=b.b-a.b;
+                paint.blend=t=>material | (Math.round((a.r+dr*t)*255)&255) |
+                    ((Math.round((a.g+dg*t)*255)&255)<<8) | ((Math.round((a.b+db*t)*255)&255)<<16);
+            } else {
+                paint.at=(x,y,z,u,v)=>material | voxelRGB(getLineToolColor(x,y,z,0,0,0,0,0,0,v,u));
+            }
+            // Pinning a start point gives the same integer destinations for these two transforms.
+            const syms = (isDrawing || isErasing) && lockCtx.active ? lockCtx.symmetries : activeSymmetries;
+            const axial = syms.length <= 2 && syms[0]?.sx === 1 &&
+                syms.every(s => !s.p && !s.tx && !s.ty && !s.tz && s.sy === 1 && s.sz === 1);
+            if (axial) {
+                if (syms.length === 1) paint.write = writeVoxelState;
+                else if (syms[1].sx === -1) paint.write = writeMirrorX;
+            }
+            return paint;
+        }
+
+        function drawSheetQuad(left0,right0,left1,right1,paint,uStart,uEnd) {
+            const span=k=>Math.max(Math.abs(right0[k]-left0[k]),Math.abs(right1[k]-left1[k]));
+            const sx=span('x'), sy=span('y'), sz=span('z');
+            const axis=sx>=sy && sx>=sz ? 0 : sy>=sz ? 1 : 2;
+            const keys = sheetAxes[axis];
+            const [major, aKey, bKey] = keys;
+            const lo=keys.map(k=>Math.round(Math.min(left0[k],right0[k],left1[k],right1[k])/VOXEL_SIZE));
+            const hi=keys.map(k=>Math.round(Math.max(left0[k],right0[k],left1[k],right1[k])/VOXEL_SIZE));
+            sheetCoverage.begin(lo,hi);
+            const stepsV=Math.max(1,Math.ceil(Math.max(left0.distanceTo(left1),right0.distanceTo(right1))/sheetSpacing));
+            const along=paint.along, write=paint.write;
+            for (let v=0; v<=stepsV; v++) {
+                const vT=v/stepsV;
+                sheetPosL.copy(left0).lerp(left1,vT);
+                sheetPosR.copy(right0).lerp(right1,vT);
+                const steps=Math.max(1,Math.ceil(sheetPosL.distanceTo(sheetPosR)/sheetSpacing));
+                const fixed=paint.across ? paint.blend(vT) : paint.fixed;
+                sheetMajor.set(sheetPosL[major],sheetPosR[major],steps);
+                sheetMinorA.set(sheetPosL[aKey],sheetPosR[aKey],steps);
+                sheetMinorB.set(sheetPosL[bKey],sheetPosR[bKey],steps);
+                // Consecutive U samples on the same two minor coordinates form
+                // an integer run on the major axis. Stop at either minor crossing.
+                let a=sheetMinorA.first, b=sheetMinorB.first;
+                let nextA=sheetMinorA.next(a,1), nextB=sheetMinorB.next(b,1);
+                for (let u=0; u<=steps;) {
+                    const end=Math.min(nextA,nextB)-1;
+                    const first=u===0 ? sheetMajor.first : sheetMajor.cell(u);
+                    const last=end===steps ? sheetMajor.last : sheetMajor.cell(end);
+                    const low=Math.min(first,last), high=Math.max(first,last);
+                    const dir=last>=first ? 1 : -1, endWord=last>>5;
+                    // Neighbouring samples are at most .15 voxel apart, so every
+                    // integer major coordinate in this interval is present.
+                    for (let word=first>>5;; word+=dir) {
+                        const base=word*32;
+                        const firstBit = Math.max(0, low - base), lastBit = Math.min(31, high - base);
+                        const mask = (-1 << firstBit) & (-1 >>> (31 - lastBit));
+                        let fresh=sheetCoverage.fresh(word,a,b,mask);
+                        while (fresh) {
+                            const nextBit = dir > 0 ? fresh & -fresh : fresh;
+                            const bit = 31 - Math.clz32(nextBit);
+                            fresh &= ~(1 << bit);
+                            const pos = base + bit;
+                            const x=axis===0 ? pos : axis===1 ? b : a;
+                            const y=axis===0 ? a : axis===1 ? pos : b;
+                            const z=axis===0 ? b : axis===1 ? a : pos;
+                            let state=fixed;
+                            if (along) {
+                                const i=pos===first ? u : sheetMajor.entry(pos,u+1);
+                                state=paint.blend(uStart+(i/steps)*(uEnd-uStart));
+                            } else if (state===null) state=paint.at(x,y,z,uStart,vT);
+                            write(x,y,z,state);
+                        }
+                        if (word===endWord) break;
+                    }
+                    u=end+1;
+                    if (u>steps) break;
+                    if (u === nextA) {
+                        a += sheetMinorA.sign;
+                        nextA = sheetMinorA.next(a, u+1);
+                    }
+                    if (u === nextB) {
+                        b += sheetMinorB.sign;
+                        nextB = sheetMinorB.next(b, u+1);
                     }
                 }
             }
-            leftMenuNeedsUpdate = true;
+            sheetCoverage.end();
+        }
+
+        function advanceSheet(firstRib) {
+            if (lineType==='arc') calculateArcPoints(lineLeftEnd(),rightTargetLocal,xrLeft,xrRight,nextSheetPoints,24);
+            else copyLinePair(nextSheetPoints,lineLeftEnd(),rightTargetLocal);
+            if (lastArcPoints.length===nextSheetPoints.length) {
+                const count=nextSheetPoints.length-1, paint=sheetPaint();
+                for (let i=0; i<count; i++) {
+                    drawSheetQuad(lastArcPoints[i],lastArcPoints[i+1],nextSheetPoints[i],nextSheetPoints[i+1],paint,i/count,(i+1)/count);
+                }
+                leftMenuNeedsUpdate=true;
+            } else if (firstRib) executeLineTool(lineLeftEnd(),rightTargetLocal,true);
+            const previous=lastArcPoints;
+            lastArcPoints=nextSheetPoints;
+            nextSheetPoints=previous;
         }
 
         function calculateFloodFill(sX, sY, sZ) {
@@ -6815,11 +6991,10 @@ if (cy >= 60 && cy <= 90) {
         const lineSegmentPool = [];
 
         function executeLineTool(startPos, endPos, isPainting) {
-            lineToolPoints.length = 0;
             if (lineType === 'arc') {
                 lineToolArcUp.copy(calculateArcPoints(startPos, endPos, xrLeft, xrRight, lineToolPoints, 32));
             } else {
-                lineToolPoints.push(startPos, endPos);
+                copyLinePair(lineToolPoints,startPos,endPos);
                 lineToolArcUp.set(0, 1, 0);
             }
 
@@ -6862,9 +7037,10 @@ if (cy >= 60 && cy <= 90) {
                 segCount++;
             }
 
+            let nearby=lineSegmentPool, nearbyCount=segCount;
             const getStrokeInfo = (pos) => {
-                for (let i = 0; i < segCount; i++) {
-                    const seg = lineSegmentPool[i];
+                for (let i = 0; i < nearbyCount; i++) {
+                    const seg = nearby[i];
                     lineToolLocalW.subVectors(pos, seg.A);
                     const t = lineToolLocalW.dot(seg.normDir);
                     if (t < -rTol || t > seg.L + rTol) continue;
@@ -6884,22 +7060,54 @@ if (cy >= 60 && cy <= 90) {
                 return -1;
             };
 
-            const validMap = new Map();
-            const validCoords = [];
-            const rad = lineRadius();
-            function testRange(gx,gy,fromZ,toZ) {
-                for (let gz = fromZ; gz <= toZ; gz++) {
-                    const hash = (gx + 32768) + (gy + 32768) * 65536 + (gz + 32768) * 4294967296;
-                    if (validMap.has(hash)) continue;
-                    lineToolTestPos.set(gx * VOXEL_SIZE, gy * VOXEL_SIZE, gz * VOXEL_SIZE);
-                    const pathT = getStrokeInfo(lineToolTestPos);
-                    validMap.set(hash,pathT);
-                    if (pathT !== -1) validCoords.push(gx,gy,gz,hash,pathT);
+            const seed=lineDrawMode==='sheet', rad=lineRadius(), matType=matTypes[activeMatSlot];
+            const validMap=seed ? null : new Map(), validCoords=[];
+            const nearbySeed=[];
+            if (seed) {
+                sheetCoverage.begin([minZ-rad,minX-rad,minY-rad],[maxZ+rad,maxX+rad,maxY+rad]);
+                for (let i=0; i<segCount; i++) {
+                    const seg=lineSegmentPool[i];
+                    seg.low=(seg.low || new THREE.Vector3()).copy(seg.A).min(seg.B);
+                    seg.high=(seg.high || new THREE.Vector3()).copy(seg.A).max(seg.B);
                 }
             }
+            function testSheetSeed(gx,gy,fromZ,toZ) {
+                for (let gz=fromZ; gz<=toZ; gz++) {
+                    if (!sheetCoverage.fresh(gz>>5,gx,gy,1<<(gz&31))) continue;
+                    lineToolTestPos.set(gx*VOXEL_SIZE,gy*VOXEL_SIZE,gz*VOXEL_SIZE);
+                    const pathT=getStrokeInfo(lineToolTestPos);
+                    if (pathT===-1) continue;
+                    const color=getLineToolColor(gx,gy,gz,minX,maxX,minY,maxY,minZ,maxZ,pathT);
+                    setVoxel(gx,gy,gz,isPainting,color,matType);
+                }
+            }
+            function testStrokeRange(gx,gy,fromZ,toZ) {
+                for (let gz=fromZ; gz<=toZ; gz++) {
+                    const hash=(gx+32768)+(gy+32768)*65536+(gz+32768)*4294967296;
+                    if (validMap.has(hash)) continue;
+                    lineToolTestPos.set(gx*VOXEL_SIZE,gy*VOXEL_SIZE,gz*VOXEL_SIZE);
+                    const pathT=getStrokeInfo(lineToolTestPos);
+                    validMap.set(hash,pathT);
+                    if (pathT!==-1) validCoords.push(gx,gy,gz,hash,pathT);
+                }
+            }
+            const testRange=seed ? testSheetSeed : testStrokeRange;
             let lastX = Infinity, lastY = Infinity, lastZ = Infinity;
             for (let i = 0; i < segCount; i++) {
                 const seg = lineSegmentPool[i];
+                if (seed) {
+                    nearbySeed.length=0;
+                    // Include the sampled cube, rounding at either end and all
+                    // three oriented stroke tolerances. Preserve original segment order.
+                    const margin=(rad+1)*VOXEL_SIZE+2*rTol;
+                    for (let j=0; j<segCount; j++) {
+                        const side=lineSegmentPool[j], a=seg.low, b=seg.high, c=side.low, d=side.high;
+                        if (side.u.lengthSq()>.99 && side.v.lengthSq()>.99 &&
+                            (a.x>d.x+margin || c.x>b.x+margin || a.y>d.y+margin || c.y>b.y+margin || a.z>d.z+margin || c.z>b.z+margin)) continue;
+                        nearbySeed.push(side);
+                    }
+                    nearby=nearbySeed; nearbyCount=nearby.length;
+                }
                 const steps = Math.max(2, Math.ceil(seg.L / (VOXEL_SIZE * 0.4)));
                 for (let s = 0; s <= steps; s++) {
                     tempPos.lerpVectors(seg.A, seg.B, s / steps);
@@ -6916,8 +7124,8 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
 
+            if (seed) { sheetCoverage.end(); return; }
             const isSolid = (strokeSettings.line.volume === 'solid' || lineRadius() === 1);
-            const matType = matTypes[activeMatSlot];
             for (let i = 0, len = validCoords.length; i < len; i += 5) {
                 const gx = validCoords[i], gy = validCoords[i + 1], gz = validCoords[i + 2];
                 const hash = validCoords[i + 3], pathT = validCoords[i + 4];
@@ -8922,19 +9130,8 @@ if (cy >= 60 && cy <= 90) {
                     // --- Point Mode Logic for Sheet (Right = Draw) ---
                     if(activeTool==='line' && lineDrawMode === 'sheet' && lineSheetType === 'point' && xrLeft && xrRight) {
                         isDrawing=false;
-                        const currentPoints = [];
-                        if (lineType === 'arc') calculateArcPoints(lineLeftEnd(), rightTargetLocal, xrLeft, xrRight, currentPoints, 24);
-                        else { currentPoints.push(lineLeftEnd().clone(), rightTargetLocal.clone()); }
+                        advanceSheet(true);
 
-                        const segCount = Math.max(1, currentPoints.length - 1);
-                        if (lastArcPoints.length > 0 && lastArcPoints.length === currentPoints.length) {
-                            for (let i = 0; i < segCount; i++) {
-                                drawSheetQuad(lastArcPoints[i], lastArcPoints[i+1], currentPoints[i], currentPoints[i+1], true, lineRadius(), i / segCount, (i + 1) / segCount);
-                            }
-                        } else {
-                            executeLineTool(lineLeftEnd(), rightTargetLocal, true);
-                        }
-    
                         if (currentStrokeChanges && currentStrokeChanges.count > 0) {
                             undoStack.push(currentStrokeChanges);
                             if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
@@ -8943,7 +9140,6 @@ if (cy >= 60 && cy <= 90) {
                             leftMenuNeedsUpdate = true;
                         }
     
-                        lastArcPoints = currentPoints.map(p => p.clone());
                         currentStrokeChanges = null;
                         currentStrokeVoxelTracker = null;
                         lockCtx.active = false;
@@ -9016,7 +9212,7 @@ if (cy >= 60 && cy <= 90) {
                         linePreviewMesh.visible=false;
                         lineWireframeMesh.visible=false;
                         // ONLY clear memory if NOT in Point Mode
-                        if (lineSheetType !== 'point') lastArcPoints = [];
+                        if (lineSheetType !== 'point') lastArcPoints.length = 0;
                     }
 
                     if(activeTool==='box'&&isPreviewingBox){ beginForm('box',drawStartPos,rightTargetLocal,true); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
@@ -9435,24 +9631,12 @@ if (cy >= 60 && cy <= 90) {
                                 lastSheetBulge = arcBulge;
                                 lastSheetLeftPos.copy(lineLeftEnd());
                                 lastSheetRightPos.copy(rightTargetLocal);
-                                const currentPoints = [];
-                                if (lineType === 'arc') calculateArcPoints(lineLeftEnd(), rightTargetLocal, xrLeft, xrRight, currentPoints, 24);
-                                else { currentPoints.push(lineLeftEnd().clone(), rightTargetLocal.clone()); }
-            
-                                if (lastArcPoints.length === currentPoints.length) {
-                                    const segCount = Math.max(1, currentPoints.length - 1);
-                                    for (let i = 0; i < segCount; i++) {
-                                        drawSheetQuad(lastArcPoints[i], lastArcPoints[i+1], currentPoints[i], currentPoints[i+1], true, lineRadius(), i / segCount, (i + 1) / segCount);
-                                    }
-                                }
-                                lastArcPoints = currentPoints.map(p => p.clone());
+                                advanceSheet(false);
                             }
                         } else if (isDrawing || (lineMode === 'two-hand' && !isErasing)) {
                             if (lineType === 'arc') {
-                                const arcPoints = [];
-                                // Pass the computed 3D bulge normal so the wireframe cross-section twists with the arc
-                                const arcUp = calculateArcPoints(pStart, pEnd, xrLeft, xrRight, arcPoints);
-                                updateLinePreviewFromPoints(arcPoints, true, arcUp);
+                                const arcUp=calculateArcPoints(pStart,pEnd,xrLeft,xrRight,previewArcPoints);
+                                updateLinePreviewFromPoints(previewArcPoints,true,arcUp);
                             } else {
                                 updateLinePreviewMesh(pStart, pEnd, true);
                                 linePreviewMesh.visible = true;
@@ -9552,44 +9736,13 @@ if (cy >= 60 && cy <= 90) {
                 // --- Updated: Two-Handed Arc & Sheet Preview ---
                 if (activeTool === 'line' && (lineMode === 'two-hand' || lineAnchorHeld) && !isDrawing && !isErasing && xrLeft && xrRight) {
                     hideAllPreviews();
-                    const up = new THREE.Vector3(0, 1, 0); 
-                    const currentPoints = [];
-
-                    if (lineType === 'arc') {
-                        const fixedSteps = (lineDrawMode === 'sheet' && lineSheetType === 'point' && lastArcPoints.length > 0) ? lastArcPoints.length - 1 : 0;
-                        up.copy(calculateArcPoints(lineLeftEnd(), rightTargetLocal, xrLeft, xrRight, currentPoints, fixedSteps));
-                    } else {
-                        currentPoints.push(lineLeftEnd().clone(), rightTargetLocal.clone());
-                    }
-                    // If in Point Mode and we have a starting rib, show a lightweight Wireframe "X" preview
-                    if (lineDrawMode === 'sheet' && lineSheetType === 'point' && lastArcPoints.length > 0 && lastArcPoints.length === currentPoints.length) {
-                        const wirePoints = [];
-                        const lastIdx = currentPoints.length - 1;
-
-                        // 1. Draw the two ribs (the saved rib and the dynamic one)
-                        for (let i = 0; i < lastIdx; i++) {
-                            wirePoints.push(lastArcPoints[i], lastArcPoints[i+1]);
-                            wirePoints.push(currentPoints[i], currentPoints[i+1]);
-                        }
-
-                        // 2. Draw the side boundaries
-                        wirePoints.push(lastArcPoints[0], currentPoints[0]);
-                        wirePoints.push(lastArcPoints[lastIdx], currentPoints[lastIdx]);
-
-                        // 3. Draw the "X" across the sheet for visibility at scale
-                        wirePoints.push(lastArcPoints[0], currentPoints[lastIdx]);
-                        wirePoints.push(lastArcPoints[lastIdx], currentPoints[0]);
-
-			lineWireframeMesh.geometry.setFromPoints(wirePoints);
-			lineWireframeMesh.geometry.computeBoundingSphere();
-			lineWireframeMesh.material.color.copy(slotColors[activeMatSlot][activeColorSubSlot]);  
-                        lineWireframeMesh.visible = true;
-                        linePreviewMesh.visible = false; // Hide the heavy voxel preview
-                    } else {
-			// Standard line/arc wireframe preview or initial point-mode rib
-			updateLinePreviewFromPoints(currentPoints, true, up);
-			lineWireframeMesh.geometry.computeBoundingSphere();
-                    }
+                    const currentPoints=previewArcPoints, up=previewArcUp.set(0,1,0);
+                    const continuing=inPointSheet() && lastArcPoints.length>0;
+                    if (lineType==='arc') {
+                        up.copy(calculateArcPoints(lineLeftEnd(),rightTargetLocal,xrLeft,xrRight,currentPoints,continuing ? lastArcPoints.length-1 : 0));
+                    } else copyLinePair(currentPoints,lineLeftEnd(),rightTargetLocal);
+                    if (continuing && lastArcPoints.length===currentPoints.length) updatePointSheetPreview(lastArcPoints,currentPoints);
+                    else updateLinePreviewFromPoints(currentPoints,true,up);
                 } else if (!isDrawing && !isErasing && linePreviewMesh) {
                     linePreviewMesh.visible = false;
                 }
