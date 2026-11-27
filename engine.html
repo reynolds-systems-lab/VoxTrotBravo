@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.17
+    VoxTrotBravo v4.18
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.17</title>
+    <title>VoxTrotBravo v4.18</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -43,6 +43,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 #session-status{display:block;margin:4px auto 0;width:fit-content;max-width:96vw;background:#272929;color:#eee9dc;font:12px/1.3 Arial,sans-serif}
 #loading-overlay{background:#cec8b8}.spinner{border-radius:0;border-color:#aaa796;border-top-color:#89394b}
 @media(max-width:570px){#ui-container{max-width:57vw}.brand-head{gap:4px;padding:6px}.brand-head h1{font-size:15px}.brand-mark{width:19px;height:20px}.brand-logo{gap:4px}.command{grid-template-columns:65px 1fr;font-size:10px}.command b{font-size:10px}#workspace-status{min-width:0;width:37vw}.status-heading,.status-detail{flex-wrap:wrap}.status-value{font-size:16px}#tools-drawer{max-width:94vw}#file-controls-overlay{width:95vw;bottom:86px}.overlay-action-btn{padding:6px}}
+#form-status{margin-top:6px;padding-top:5px;border-top:1px solid #647153;max-width:290px;font-size:11px;line-height:1.4}
+#cancel-form{margin-left:5px;background:#29352a;color:#f0e8d3;border:1px solid #566445;cursor:pointer;pointer-events:auto}
 </style>
     <script type="importmap">
         {
@@ -55,13 +57,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.17</h2>
+        <h2>VoxTrotBravo v4.18</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.17</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.18</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
@@ -75,7 +77,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             <div class="shortcut-foot"><strong>Precision:</strong> Tap 1°, 5°, or 15° in Select options or the Studio panel. Exact rotation nudges are available on A.<br>© 2024–2026 Rob Reynolds. All rights reserved.</div>
         </div>
     </section>
-    <section id="workspace-status" class="glass-surface" aria-label="Project statistics"><div class="status-heading"><span>LIVE WORKSPACE</span><span id="hud-current-tool">BRUSH</span></div><div class="status-value" id="hud-voxels">0</div><div class="status-detail"><span>VOXELS</span><span id="hud-perf">READY</span></div></section>
+    <section id="workspace-status" class="glass-surface" aria-label="Project statistics"><div class="status-heading"><span>LIVE WORKSPACE</span><span id="hud-current-tool">BRUSH</span></div><div class="status-value" id="hud-voxels">0</div><div class="status-detail"><span>VOXELS</span><span id="hud-perf">READY</span></div><div id="form-status" hidden><output id="form-message" aria-live="polite"></output> <button id="cancel-form" type="button">Cancel</button></div></section>
     <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><p class="drawer-note">In VR: X to choose, A for options, B for materials, Y for global controls. Recently used tools are accessible from EDIT.</p><div class="section-label">Rotation snapping</div><div id="desktop-snap-controls" class="snap-control"><button data-rot-snap="1" class="active">1°</button><button data-rot-snap="5">5°</button><button data-rot-snap="15">15°</button></div></aside>
     <div id="file-controls-overlay" class="glass-surface" role="toolbar" aria-label="Project file controls">
         <span class="dock-mark">PROJECT</span>
@@ -1703,6 +1705,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             extrudePreviewCache = null;
             for (const c of dirtyChunks) {
                 touchedRegions.add(c.region);
+                // A cancelled or undone large fill should release its index and RGB buffers.
+                for (let m=0; m<c.layers.length; m++) if (c.layers[m]?.count===0) c.layers[m]=null;
                 let edges = c.changedEdges;
                 c.changedEdges = 0;
                 while (edges) {
@@ -3918,6 +3922,7 @@ if (cy >= 60 && cy <= 90) {
         }
         updateRightMenuTexture();
         function activateStudioTool(toolId){
+            if (formJob) return;
             if(toolId === activeTool) return;
             if(!studioTools.some(t=>t.id===toolId))return;
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -4485,6 +4490,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
+            if (formJob) await formJob.finished;
             if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
             if (softStroke) await softStroke.finished;
@@ -4679,6 +4685,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function saveToVTB(customName = null) {
+            if (formJob) await formJob.finished;
             if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
             if (softStroke) await softStroke.finished;
@@ -4953,6 +4960,7 @@ if (cy >= 60 && cy <= 90) {
                 const meta = JSON.parse(metaJson);
 
                 validateChunkRecords(payload, view, ptr);
+                if (formJob) await formJob.finished;
                 if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
                 if (softStroke?.phase==='drag') closeSoftPull(softStroke);
                 else if (softStroke) await softStroke.finished;
@@ -5246,10 +5254,9 @@ if (cy >= 60 && cy <= 90) {
 
 
         function evaluateFractal(gx, gy, gz, slotIndex) {
-            const fType = fractalTypes[slotIndex];
-            const scale = fractalScales[slotIndex];
-            const iters = fractalIters[slotIndex];
-            const style = fractalStyles[slotIndex];
+            return fractalSample(gx,gy,gz,fractalTypes[slotIndex],fractalScales[slotIndex],fractalIters[slotIndex],fractalStyles[slotIndex]);
+        }
+        function fractalSample(gx,gy,gz,fType,scale,iters,style) {
             const invScale = 1.0 / Math.max(1, scale * 1.5);
 
             // Continuous periodic triangle-wave mapping so the 3D fractal is detailed everywhere in world space
@@ -5361,10 +5368,9 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function evaluateWood(gx, gy, gz, slotIndex) {
-            const wType = woodTypes[slotIndex];
-            const scale = woodScales[slotIndex];
-            const turb = woodTurbs[slotIndex];
-            const axis = woodAxes[slotIndex];
+            return woodSample(gx,gy,gz,woodTypes[slotIndex],woodScales[slotIndex],woodTurbs[slotIndex],woodAxes[slotIndex]);
+        }
+        function woodSample(gx,gy,gz,wType,scale,turb,axis) {
             const invScale = 1.0 / Math.max(1.0, scale * 0.85);
 
             // Map coordinates relative to the selected trunk axis
@@ -5442,10 +5448,9 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function evaluateStone(gx, gy, gz, slotIndex) {
-            const sType = stoneTypes[slotIndex];
-            const scale = stoneScales[slotIndex];
-            const detail = stoneDetails[slotIndex];
-            const style = stoneStyles[slotIndex];
+            return stoneSample(gx,gy,gz,stoneTypes[slotIndex],stoneScales[slotIndex],stoneDetails[slotIndex],stoneStyles[slotIndex]);
+        }
+        function stoneSample(gx,gy,gz,sType,scale,detail,style) {
             const invScale = 1.0 / Math.max(1.0, scale * 0.9);
 
             const u = gx * invScale;
@@ -5866,35 +5871,35 @@ if (cy >= 60 && cy <= 90) {
             const dy = gy - baseG.y;
             const dz = gz - baseG.z;
 
-            for (let i = 0; i < targetSyms.length; i++) {
-                const sym = targetSyms[i];
-                let mdx = dx * sym.sx;
-                let mdy = dy * sym.sy;
-                let mdz = dz * sym.sz;
-                
-                const startPos = sym.lockedStartG || ZERO_GRID_POS;
+            for (const sym of targetSyms) writeSymmetryCopy(sym,dx,dy,dz,state,writeVoxelState);
+        }
+        function writeSymmetryCopy(sym,dx,dy,dz,state,write) {
+            let mdx = dx * sym.sx;
+            let mdy = dy * sym.sy;
+            let mdz = dz * sym.sz;
+            
+            const startPos = sym.lockedStartG || ZERO_GRID_POS;
 
-                const sY = Math.round(startPos.y + mdy + (sym.ty || 0)); 
+            const sY = Math.round(startPos.y + mdy + (sym.ty || 0)); 
 
-                if (sym.p > 0) {
-                    const rx = mdx * sym.cos + mdz * sym.sin + (sym.tx || 0);
-                    const rz = -mdx * sym.sin + mdz * sym.cos + (sym.tz || 0);
-                    const fdx = Math.round(rx);
-                    const fdz = Math.round(rz);
+            if (sym.p > 0) {
+                const rx = mdx * sym.cos + mdz * sym.sin + (sym.tx || 0);
+                const rz = -mdx * sym.sin + mdz * sym.cos + (sym.tz || 0);
+                const fdx = Math.round(rx);
+                const fdz = Math.round(rz);
 
-                    writeVoxelState(startPos.x + fdx, sY, startPos.z + fdz, state);
+                write(startPos.x + fdx, sY, startPos.z + fdz, state);
 
-                    // Anti-aliasing / Hole-filling for discrete polar rotation
-                    const dx_frac = rx - fdx;
-                    const dz_frac = rz - fdz;
-                    if (Math.abs(dx_frac) > 0.25 || Math.abs(dz_frac) > 0.25) {
-                        const ox = Math.abs(dx_frac) > Math.abs(dz_frac) ? Math.sign(dx_frac) : 0;
-                        const oz = Math.abs(dz_frac) >= Math.abs(dx_frac) ? Math.sign(dz_frac) : 0;
-                        writeVoxelState(startPos.x + fdx + ox, sY, startPos.z + fdz + oz, state);
-                    }
-                } else {
-                    writeVoxelState(startPos.x + mdx + Math.round(sym.tx || 0), sY, startPos.z + mdz + Math.round(sym.tz || 0), state);
+                // Anti-aliasing / Hole-filling for discrete polar rotation
+                const dx_frac = rx - fdx;
+                const dz_frac = rz - fdz;
+                if (Math.abs(dx_frac) > 0.25 || Math.abs(dz_frac) > 0.25) {
+                    const ox = Math.abs(dx_frac) > Math.abs(dz_frac) ? Math.sign(dx_frac) : 0;
+                    const oz = Math.abs(dz_frac) >= Math.abs(dx_frac) ? Math.sign(dz_frac) : 0;
+                    write(startPos.x + fdx + ox, sY, startPos.z + fdz + oz, state);
                 }
+            } else {
+                write(startPos.x + mdx + Math.round(sym.tx || 0), sY, startPos.z + mdz + Math.round(sym.tz || 0), state);
             }
         }
 
@@ -7047,516 +7052,639 @@ if (cy >= 60 && cy <= 90) {
         }
 
 
-  function executeBoxTool(startPos, endPos, isPainting) {
-    let s = startPos, e = endPos;
-    if (drawFromCenter) {
-        tempPos.copy(endPos).sub(startPos);
-        s = tempStart.copy(startPos).sub(tempPos);
-        e = endPos;
-    }
+        // Form commits keep their own undo journal. Coordinates within a chunk need
+        // two bytes. A page of identical before/after colours stores each colour once.
+        // Budget additional occupied cells separately from undo bytes. A long open form
+        // can span the full file grid without paying for its empty bounding volume.
+        const FORM_NEW_LIMIT = 256 * 1024 * 1024;
+        const FORM_HISTORY_BYTES = 512 * 1024 * 1024;
+        const FORM_WORK_BYTES = 96 * 1024 * 1024;
+        const FORM_SKIP = -2, FORM_ERASE = -1;
+        let formJob = null;
+        const blockedFormPresses = new Set();
 
-    const minX = Math.min(Math.round(s.x / VOXEL_SIZE), Math.round(e.x / VOXEL_SIZE));
-    const maxX = Math.max(Math.round(s.x / VOXEL_SIZE), Math.round(e.x / VOXEL_SIZE));
-    const minY = Math.min(Math.round(s.y / VOXEL_SIZE), Math.round(e.y / VOXEL_SIZE));
-    const maxY = Math.max(Math.round(s.y / VOXEL_SIZE), Math.round(e.y / VOXEL_SIZE));
-    const minZ = Math.min(Math.round(s.z / VOXEL_SIZE), Math.round(e.z / VOXEL_SIZE));
-    const maxZ = Math.max(Math.round(s.z / VOXEL_SIZE), Math.round(e.z / VOXEL_SIZE));
-
-    if ((maxX - minX) > 800 || (maxY - minY) > 800 || (maxZ - minZ) > 800) return;
-
-    const w = wireSettings.box.width - 1;
-    const divX = new Uint8Array(maxX - minX + 1);
-    const divY = new Uint8Array(maxY - minY + 1);
-    const divZ = new Uint8Array(maxZ - minZ + 1);
-
-    // Calculate grid divider positions
-    if (boxDivX > 1) {
-        const stepX = (maxX - minX) / boxDivX;
-        const h = (boxDivThick - 1) / 2;
-        for (let i = 1; i < boxDivX; i++) {
-            const cx = Math.round(i * stepX);
-            for (let v = Math.ceil(cx - h); v <= Math.floor(cx + h + 0.001); v++) {
-                if (v >= 0 && v < divX.length) divX[v] = 1;
+        class FormHistory {
+            constructor() { this.count = 0; this.added = 0; this.chunks = new Map(); this.bytes = 0; }
+            reserve(bytes) {
+                if (this.bytes + bytes > FORM_HISTORY_BYTES)
+                    throw new RangeError('This form needs more than 512 MiB for undo. Draw it in sections.');
+                this.bytes += bytes;
             }
-        }
-    }
-    if (boxDivY > 1) {
-        const stepY = (maxY - minY) / boxDivY;
-        const h = (boxDivThick - 1) / 2;
-        for (let i = 1; i < boxDivY; i++) {
-            const cy = Math.round(i * stepY);
-            for (let v = Math.ceil(cy - h); v <= Math.floor(cy + h + 0.001); v++) {
-                if (v >= 0 && v < divY.length) divY[v] = 1;
+            record(chunk, local, x, y, z, before, after) {
+                const netAdded=this.added + Number(before===0) - Number(after===0);
+                if (netAdded>FORM_NEW_LIMIT) throw new RangeError('One form exceeds 268,435,456 additional voxels. Draw it in sections.');
+                // Z is the fast axis in most raster runs. A regular sequence of positions
+                // needs only a first index and a stride, including mirrored/reverse runs.
+                const pos=((local&31)<<10) | (local&992) | (local>>10);
+                let pages = this.chunks.get(chunk);
+                if (!pages) {
+                    this.reserve(256);
+                    this.chunks.set(chunk, pages = []);
+                }
+                let p = pages[pages.length - 1];
+                if (!p || p.used === p.capacity) {
+                    const capacity = p ? Math.min(1024, p.capacity * 4) : 16;
+                    this.reserve(128);
+                    p = {capacity, cells: null, first:pos, stride:0, used: 0, before, after, oldValues: null, newValues: null};
+                    pages.push(p);
+                }
+                if (p.used===1) p.stride=pos-p.first;
+                if (!p.cells && p.used>1 && pos!==p.first+p.used*p.stride) {
+                    this.reserve(2*p.capacity);
+                    p.cells=new Uint16Array(p.capacity);
+                    for (let i=0; i<p.used; i++) p.cells[i]=p.first+i*p.stride;
+                }
+                if (!p.oldValues && before !== p.before) {
+                    this.reserve(4 * p.capacity);
+                    p.oldValues = new Uint32Array(p.capacity).fill(p.before, 0, p.used);
+                }
+                if (!p.newValues && after !== p.after) {
+                    this.reserve(4 * p.capacity);
+                    p.newValues = new Uint32Array(p.capacity).fill(p.after, 0, p.used);
+                }
+                const i = p.used++;
+                if (p.cells) p.cells[i] = pos;
+                this.added = netAdded;
+                if (p.oldValues) p.oldValues[i] = before;
+                if (p.newValues) p.newValues[i] = after;
+                this.count++;
             }
-        }
-    }
-    if (boxDivZ > 1) {
-        const stepZ = (maxZ - minZ) / boxDivZ;
-        const h = (boxDivThick - 1) / 2;
-        for (let i = 1; i < boxDivZ; i++) {
-            const cz = Math.round(i * stepZ);
-            for (let v = Math.ceil(cz - h); v <= Math.floor(cz + h + 0.001); v++) {
-                if (v >= 0 && v < divZ.length) divZ[v] = 1;
-            }
-        }
-    }
-
-    const hasDivs = (boxDivX > 1 || boxDivY > 1 || boxDivZ > 1);
-    for (let gx = minX; gx <= maxX; gx++) {
-        const isFaceX = (gx === minX || gx === maxX);
-        const isOuterX = (gx >= minX && gx <= minX + w) || (gx <= maxX && gx >= maxX - w);
-        const isDivX = boxDivX > 1 && divX[gx - minX] === 1;
-
-        for (let gy = minY; gy <= maxY; gy++) {
-            const isFaceXY = isFaceX || (gy === minY || gy === maxY);
-            const isOuterY = (gy >= minY && gy <= minY + w) || (gy <= maxY && gy >= maxY - w);
-            const isDivY = boxDivY > 1 && divY[gy - minY] === 1;
-
-            for (let gz = minZ; gz <= maxZ; gz++) {
-                const isFace = isFaceXY || (gz === minZ || gz === maxZ);
-                const isOuterZ = (gz >= minZ && gz <= minZ + w) || (gz <= maxZ && gz >= maxZ - w);
-                const isDivZ = boxDivZ > 1 && divZ[gz - minZ] === 1;
-
-                const onX = isOuterX || isDivX;
-                const onY = isOuterY || isDivY;
-                const onZ = isOuterZ || isDivZ;
-                const isDivCoord = isDivX || isDivY || isDivZ;
-
-                const edgeScore = (onX ? 1 : 0) + (onY ? 1 : 0) + (onZ ? 1 : 0);
-                const isEdge = (isOuterX ? 1 : 0) + (isOuterY ? 1 : 0) + (isOuterZ ? 1 : 0) >= 2;
-                
-                let isDivVoxel = false;
-                if (hasDivs && edgeScore >= 2 && isDivCoord) {
-                    isDivVoxel = !(boxGridMode === 'surface' && !isFace);
-                }
-
-                if (clearInterior && isPainting && !isFace && (boxMode === 'shell' || boxMode === 'wireframe')) {
-                    if (!(isDivVoxel && boxGridMode === 'internal')) {
-                        setVoxel(gx, gy, gz, false, null);
-                        continue;
-                    }
-                }
-
-                let targetSlot = -1;
-                if (boxMode === 'wireframe') {
-                    if (isEdge || isDivVoxel) targetSlot = 1;
-                    else if (wireSettings.box.fill && isFace) targetSlot = 0;
-                } else if (boxMode === 'shell') {
-                    if (isDivVoxel) targetSlot = 1;
-                    else if (isFace) targetSlot = 0;
-                } else {
-                    targetSlot = isDivVoxel ? 1 : 0;
-                }
-
-                if (targetSlot !== -1) {
-                    const col = isPainting ? getDrawColor(gx, gy, gz, minX, maxX, minY, maxY, minZ, maxZ, targetSlot) : null;
-                    setVoxel(gx, gy, gz, isPainting, col, matTypes[targetSlot]);
-                }
-            }
-        }
-    }
-    leftMenuNeedsUpdate = true;
-}
-
-
-function executeQuadSphereTool(startPos, endPos, isPainting) {
-    let s = startPos, e = endPos;
-    if (drawFromCenter) {
-        tempPos.copy(endPos).sub(startPos);
-        s = tempStart.copy(startPos).sub(tempPos);
-        e = endPos;
-    }
-
-    const minX = Math.min(Math.round(s.x / VOXEL_SIZE), Math.round(e.x / VOXEL_SIZE));
-    const maxX = Math.max(Math.round(s.x / VOXEL_SIZE), Math.round(e.x / VOXEL_SIZE));
-    const minY = Math.min(Math.round(s.y / VOXEL_SIZE), Math.round(e.y / VOXEL_SIZE));
-    const maxY = Math.max(Math.round(s.y / VOXEL_SIZE), Math.round(e.y / VOXEL_SIZE));
-    const minZ = Math.min(Math.round(s.z / VOXEL_SIZE), Math.round(e.z / VOXEL_SIZE));
-    const maxZ = Math.max(Math.round(s.z / VOXEL_SIZE), Math.round(e.z / VOXEL_SIZE));
-
-    if ((maxX - minX) > 600 || (maxY - minY) > 600 || (maxZ - minZ) > 600) return;
-
-    const cX = (minX + maxX) / 2, cY = (minY + maxY) / 2, cZ = (minZ + maxZ) / 2;
-    const rX = (maxX - minX) / 2, rY = (maxY - minY) / 2, rZ = (maxZ - minZ) / 2;
-
-    const invRxSq = rX > 0 ? 1 / (rX * rX) : 0;
-    const invRySq = rY > 0 ? 1 / (rY * rY) : 0;
-    const invRzSq = rZ > 0 ? 1 / (rZ * rZ) : 0;
-
-    const isInside = (gx, gy, gz) => {
-        if (gx < minX || gx > maxX || gy < minY || gy > maxY || gz < minZ || gz > maxZ) return false;
-        const dx = gx - cX, dy = gy - cY, dz = gz - cZ;
-        // Basic ellipsoid check: (x/rx)^2 + (y/ry)^2 + (z/rz)^2 <= 1
-        return (dx * dx * invRxSq + dy * dy * invRySq + dz * dz * invRzSq) <= 1.05;
-    };
-
-    const isSolid = (sphereMode === 'solid');
-    for (let gx = minX; gx <= maxX; gx++) {
-        const dx = gx - cX, dxTerm = dx * dx * invRxSq;
-        if (dxTerm > 1.05) continue;
-        for (let gy = minY; gy <= maxY; gy++) {
-            const dy = gy - cY, dxyTerm = dxTerm + dy * dy * invRySq;
-            if (dxyTerm > 1.05) continue;
-            for (let gz = minZ; gz <= maxZ; gz++) {
-                const dz = gz - cZ;
-                if (dxyTerm + dz * dz * invRzSq <= 1.05) {
-                    if (isSolid) {
-                        const color = isPainting ? getDrawColor(gx, gy, gz, minX, maxX, minY, maxY, minZ, maxZ, 0) : null;
-                        setVoxel(gx, gy, gz, isPainting, color, matTypes[0]);
-                    } else {
-                        const isSurface = !isInside(gx + 1, gy, gz) || !isInside(gx - 1, gy, gz) ||
-                                          !isInside(gx, gy + 1, gz) || !isInside(gx, gy - 1, gz) ||
-                                          !isInside(gx, gy, gz + 1) || !isInside(gx, gy, gz - 1);
-                        if (isSurface) {
-                            const color = isPainting ? getDrawColor(gx, gy, gz, minX, maxX, minY, maxY, minZ, maxZ, 0) : null;
-                            setVoxel(gx, gy, gz, isPainting, color, matTypes[0]);
-                        } else if (clearInterior && isPainting) {
-                            setVoxel(gx, gy, gz, false, null);
+            *replaySteps(undo, job) {
+                // Different chunks are independent. Reverse the writes within each chunk for undo.
+                const step = undo ? -1 : 1;
+                for (const [chunk, pages] of this.chunks) {
+                    for (let k = undo ? pages.length - 1 : 0; k >= 0 && k < pages.length; k += step) {
+                        const p = pages[k], values = undo ? p.oldValues : p.newValues, fixed = undo ? p.before : p.after;
+                        for (let i = undo ? p.used - 1 : 0; i >= 0 && i < p.used; i += step) {
+                            const key = p.cells ? p.cells[i] : p.first+i*p.stride, x = chunk.cx * 32 + (key >> 10);
+                            const y = chunk.cy * 32 + ((key >> 5) & 31), z = chunk.cz * 32 + (key & 31);
+                            writeVoxelState(x, y, z, values ? values[i] : fixed);
+                            if ((++job.replayed & 255) === 0) yield;
                         }
                     }
                 }
             }
         }
-    }
-    leftMenuNeedsUpdate = true;
-}
 
-        
-        function executeIcosahedronTool(start, end, isP) {
-            let s = start, e = end;
-            if (drawFromCenter) {
-                tempPos.copy(end).sub(start);
-                s = tempStart.copy(start).sub(tempPos);
-                e = end;
-            }
-            let rMX=Math.round(s.x/VOXEL_SIZE), rXX=Math.round(e.x/VOXEL_SIZE), rMY=Math.round(s.y/VOXEL_SIZE), rXY=Math.round(e.y/VOXEL_SIZE), rMZ=Math.round(s.z/VOXEL_SIZE), rXZ=Math.round(e.z/VOXEL_SIZE);
-            if(icosahedronLock) { const dx=Math.abs(rXX-rMX), dy=Math.abs(rXY-rMY), dz=Math.abs(rXZ-rMZ), max=Math.max(dx,dy,dz); rXX=rMX+Math.sign(rXX-rMX||1)*max; rXY=rMY+Math.sign(rXY-rMY||1)*max; rXZ=rMZ+Math.sign(rXZ-rMZ||1)*max; }
-            const minX=Math.min(rMX,rXX), maxX=Math.max(rMX,rXX), minY=Math.min(rMY,rXY), maxY=Math.max(rMY,rXY), minZ=Math.min(rMZ,rXZ), maxZ=Math.max(rMZ,rXZ);
-            if ((maxX - minX) > 600 || (maxY - minY) > 600 || (maxZ - minZ) > 600) return;
-            const cX=(minX+maxX)/2, cY=(minY+maxY)/2, cZ=(minZ+maxZ)/2, rX=(maxX-minX)/2, rY=(maxY-minY)/2, rZ=(maxZ-minZ)/2;
-            let verts=[], faces=[], edges=[];
-            if(platonicType==='tetrahedron') { verts=[new THREE.Vector3(1,1,1).normalize(),new THREE.Vector3(1,-1,-1).normalize(),new THREE.Vector3(-1,1,-1).normalize(),new THREE.Vector3(-1,-1,1).normalize()]; faces=[[0,1,2],[0,2,3],[0,3,1],[1,3,2]]; }
-            else if(platonicType==='octahedron') { verts=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)]; faces=[[0,2,4],[0,4,3],[0,3,5],[0,5,2],[1,2,5],[1,5,3],[1,3,4],[1,4,2]]; }
-            else if(platonicType==='icosahedron') { const t=(1+Math.sqrt(5))/2; verts=[new THREE.Vector3(-1,t,0).normalize(),new THREE.Vector3(1,t,0).normalize(),new THREE.Vector3(-1,-t,0).normalize(),new THREE.Vector3(1,-t,0).normalize(),new THREE.Vector3(0,-1,t).normalize(),new THREE.Vector3(0,1,t).normalize(),new THREE.Vector3(0,-1,-t).normalize(),new THREE.Vector3(0,1,-t).normalize(),new THREE.Vector3(t,0,-1).normalize(),new THREE.Vector3(t,0,1).normalize(),new THREE.Vector3(-t,0,-1).normalize(),new THREE.Vector3(-t,0,1).normalize()]; faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]; }
-            else if(platonicType==='dodecahedron') { const phi=(1+Math.sqrt(5))/2, inv=1/phi; verts=[new THREE.Vector3(1,1,1).normalize(),new THREE.Vector3(1,1,-1).normalize(),new THREE.Vector3(1,-1,1).normalize(),new THREE.Vector3(1,-1,-1).normalize(),new THREE.Vector3(-1,1,1).normalize(),new THREE.Vector3(-1,1,-1).normalize(),new THREE.Vector3(-1,-1,1).normalize(),new THREE.Vector3(-1,-1,-1).normalize(),new THREE.Vector3(0,inv,phi).normalize(),new THREE.Vector3(0,inv,-phi).normalize(),new THREE.Vector3(0,-inv,phi).normalize(),new THREE.Vector3(0,-inv,-phi).normalize(),new THREE.Vector3(inv,phi,0).normalize(),new THREE.Vector3(inv,-phi,0).normalize(),new THREE.Vector3(-inv,phi,0).normalize(),new THREE.Vector3(-inv,-phi,0).normalize(),new THREE.Vector3(phi,0,inv).normalize(),new THREE.Vector3(phi,0,-inv).normalize(),new THREE.Vector3(-phi,0,inv).normalize(),new THREE.Vector3(-phi,0,-inv).normalize()]; const pent=[[0,12,14,4,8],[0,8,10,2,16],[0,16,17,1,12],[1,9,11,3,17],[1,12,14,5,9],[2,13,15,6,10],[2,16,17,3,13],[3,11,7,15,13],[4,14,5,19,18],[4,18,6,10,8],[5,19,7,11,9],[6,18,19,7,15]]; const tri=[]; for(let p of pent){ tri.push([p[0],p[1],p[2]],[p[0],p[2],p[3]],[p[0],p[3],p[4]]); edges.push([p[0],p[1]],[p[1],p[2]],[p[2],p[3]],[p[3],p[4]],[p[4],p[0]]); } faces=tri; }
-            if(platonicType!=='dodecahedron') { let cache=new Map(); function getMid(v1,v2) { const k=v1<v2?(v1<<16)|v2:(v2<<16)|v1; if(cache.has(k)) return cache.get(k); const p1=verts[v1], p2=verts[v2], m=new THREE.Vector3().addVectors(p1,p2).normalize(); verts.push(m); const idx=verts.length-1; cache.set(k,idx); return idx; } for(let i=1; i<icosahedronDivs; i++) { const next=[]; for(const f of faces) { const a=getMid(f[0],f[1]), b=getMid(f[1],f[2]), c=getMid(f[2],f[0]); next.push([f[0],a,c],[f[1],b,a],[f[2],c,b],[a,b,c]); } faces=next; } for(const f of faces) edges.push([f[0],f[1]],[f[1],f[2]],[f[2],f[0]]); }
-            for(let i=0; i<verts.length; i++) { verts[i].x=cX+verts[i].x*rX; verts[i].y=cY+verts[i].y*rY; verts[i].z=cZ+verts[i].z*rZ; }
-            const sX=maxX-minX+1, sZ=maxZ-minZ+1, minYGrid=new Int32Array(sX*sZ).fill(999999), maxYGrid=new Int32Array(sX*sZ).fill(-999999), drawn=new Set();
-            const updG=(gx,gy,gz)=>{ if(gx<minX||gx>maxX||gz<minZ||gz>maxZ)return; const idx=(gx-minX)+(gz-minZ)*sX; minYGrid[idx]=Math.min(minYGrid[idx],gy); maxYGrid[idx]=Math.max(maxYGrid[idx],gy); };
-            const dV=(gx,gy,gz,col,m)=>{ if(gx<minX||gx>maxX||gy<minY||gy>maxY||gz<minZ||gz>maxZ)return; const h=(gx+32768)+(gy+32768)*65536+(gz+32768)*4294967296; if(!drawn.has(h)){ drawn.add(h); setVoxel(gx,gy,gz,isP,col,m); } updG(gx,gy,gz); };
-            if (icosahedronMode === 'wireframe') {
-                for(const e of edges){ const p1=verts[e[0]], p2=verts[e[1]], steps=Math.max(1,Math.ceil(p1.distanceTo(p2)*2)), r=wireSettings.icosahedron.width-1; for(let i=0; i<=steps; i++){ tempPos.lerpVectors(p1,p2,i/steps); const cx=Math.round(tempPos.x); const cy=Math.round(tempPos.y); const cz=Math.round(tempPos.z); for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++)for(let dz=-r;dz<=r;dz++) if(dx*dx+dy*dy+dz*dz<=r*r+0.1) dV(cx+dx,cy+dy,cz+dz,getDrawColor(cx,cy,cz,minX,maxX,minY,maxY,minZ,maxZ,1),matTypes[1]); } }
-                if (wireSettings.icosahedron.fill || (clearInterior && isP)) for(const f of faces){ const p1=verts[f[0]], p2=verts[f[1]], p3=verts[f[2]], steps=Math.max(1,Math.ceil(Math.max(p1.distanceTo(p2),p2.distanceTo(p3),p3.distanceTo(p1))*2)); for(let u=0; u<=steps; u++)for(let v=0; v<=steps-u; v++){ const w=steps-u-v, fU=u/steps, fV=v/steps, fW=w/steps, px=Math.round(p1.x*fU+p2.x*fV+p3.x*fW), py=Math.round(p1.y*fU+p2.y*fV+p3.y*fW), pz=Math.round(p1.z*fU+p2.z*fV+p3.z*fW); if (wireSettings.icosahedron.fill) dV(px,py,pz,getDrawColor(px,py,pz,minX,maxX,minY,maxY,minZ,maxZ,0),matTypes[0]); else updG(px,py,pz); } }
-            } else {
-                for(const f of faces){ const p1=verts[f[0]], p2=verts[f[1]], p3=verts[f[2]], steps=Math.max(1,Math.ceil(Math.max(p1.distanceTo(p2),p2.distanceTo(p3),p3.distanceTo(p1))*2)); for(let u=0; u<=steps; u++)for(let v=0; v<=steps-u; v++){ const w=steps-u-v, fU=u/steps, fV=v/steps, fW=w/steps, px=Math.round(p1.x*fU+p2.x*fV+p3.x*fW), py=Math.round(p1.y*fU+p2.y*fV+p3.y*fW), pz=Math.round(p1.z*fU+p2.z*fV+p3.z*fW); dV(px,py,pz,getDrawColor(px,py,pz,minX,maxX,minY,maxY,minZ,maxZ,0),matTypes[0]); } }
-            }
-
-            if(icosahedronMode==='solid'||(clearInterior&&isP)){ for(let gx=minX; gx<=maxX; gx++)for(let gz=minZ; gz<=maxZ; gz++){ const idx=(gx-minX)+(gz-minZ)*sX, min_y=minYGrid[idx], max_y=maxYGrid[idx]; if(min_y<=max_y)for(let gy=min_y; gy<=max_y; gy++){ const h=(gx+32768)+(gy+32768)*65536+(gz+32768)*4294967296; if(!drawn.has(h)){ if(icosahedronMode==='solid') setVoxel(gx,gy,gz,isP,getDrawColor(gx,gy,gz,minX,maxX,minY,maxY,minZ,maxZ,0),matTypes[0]); else if(clearInterior&&isP) setVoxel(gx,gy,gz,false,null); } } } }
-            leftMenuNeedsUpdate = true;
+        function retireOldestStroke() {
+            const old = undoStack.shift();
+            spareStrokeBuffer = old instanceof StrokeBuffer ? old : null;
         }
 
-// A padded U/V cross-section, with strides for walking it in world X/Y/Z order.
-function axialGrid(axis, minX, maxX, minY, maxY, minZ, maxZ) {
-    const minU = axis === 'X' ? minY : minX, maxU = axis === 'X' ? maxY : maxX;
-    const minV = axis === 'Z' ? minY : minZ, maxV = axis === 'Z' ? maxY : maxZ;
-    const stride = maxV-minV+3;
-    return {minU,maxU,minV,maxV,stride, origin:stride+1, size:(maxU-minU+3)*stride,
-        stepX:axis === 'X' ? 0 : stride, stepY:axis === 'X' ? stride : axis === 'Y' ? 0 : 1,
-        stepZ:axis === 'Z' ? 0 : 1};
-}
+        function formBounds(start, end, fromCenter, lockRatio) {
+            const first = [], last = [];
+            for (const k of ['x', 'y', 'z']) {
+                first.push(Math.round((fromCenter ? start[k] - (end[k] - start[k]) : start[k]) / VOXEL_SIZE));
+                last.push(Math.round(end[k] / VOXEL_SIZE));
+            }
+            if (lockRatio) {
+                const side = Math.max(...last.map((n, i) => Math.abs(n - first[i])));
+                for (let i = 0; i < 3; i++) last[i] = first[i] + Math.sign(last[i] - first[i] || 1) * side;
+            }
+            const lo = first.map((n, i) => Math.min(n, last[i])), hi = first.map((n, i) => Math.max(n, last[i]));
+            checkFormBounds(lo, hi);
+            return {first, last, lo, hi};
+        }
 
-function executeCylinderTool(startPos, endPos, isPainting) {
-    let s = startPos, e = endPos;
-    if (drawFromCenter) {
-        tempPos.copy(endPos).sub(startPos);
-        s = tempStart.copy(startPos).sub(tempPos);
-        e = endPos;
-    }
+        function checkFormBounds(lo, hi) {
+            if (lo.some((n,i) => !Number.isSafeInteger(n) || !Number.isSafeInteger(hi[i]) || n < -1048576 || hi[i] > 1048575))
+                throw new RangeError('This form extends beyond the VTB coordinate range.');
+        }
 
-    const rMinX = Math.round(s.x / VOXEL_SIZE), rMaxX = Math.round(e.x / VOXEL_SIZE);
-    const rMinY = Math.round(s.y / VOXEL_SIZE), rMaxY = Math.round(e.y / VOXEL_SIZE);
-    const rMinZ = Math.round(s.z / VOXEL_SIZE), rMaxZ = Math.round(e.z / VOXEL_SIZE);
-    
-    const minX = Math.min(rMinX, rMaxX), maxX = Math.max(rMinX, rMaxX);
-    const minY = Math.min(rMinY, rMaxY), maxY = Math.max(rMinY, rMaxY);
-    const minZ = Math.min(rMinZ, rMaxZ), maxZ = Math.max(rMinZ, rMaxZ);
+        function checkDenseForm(f, guaranteedCells) {
+            // Even if every existing voxel overlaps the shape, at least this many
+            // additional cells would have to be stored. Erases do not need this test.
+            if (f.paint && guaranteedCells-totalActiveVoxels>FORM_NEW_LIMIT)
+                throw new RangeError('Solid fill exceeds 268,435,456 additional voxels. Use sections or an open form.');
+        }
 
-    if ((maxX - minX) > 600 || (maxY - minY) > 600 || (maxZ - minZ) > 600) return;
+        function formInk(slot, lo, hi) {
+            const mode = colorModes[slot], bits = (matTypes[slot] + 1) << 24;
+            const a = slotColors[slot][0].clone(), b = slotColors[slot][1].clone(), mix = a.clone();
+            if (mode === 'shift') return {fixed: bits | voxelRGB(mix.lerp(b, shiftProgress))};
+            if (mode === 'solid') return {fixed: bits | voxelRGB(slot === activeMatSlot && activeColorSubSlot === 1 ? b : a)};
+            let sample;
+            if (mode === 'grad_h' || mode === 'grad_v') {
+                const d = new THREE.Vector3(mode === 'grad_h' ? 1 : 0, mode === 'grad_v' ? 1 : 0, 0).applyQuaternion(currentGradientQuat);
+                const c = hi.map((n,i) => (lo[i]+n)/2), r = hi.map((n,i) => (n-lo[i])/2);
+                const extent = Math.abs(r[0]*d.x) + Math.abs(r[1]*d.y) + Math.abs(r[2]*d.z);
+                sample = (x,y,z) => extent > .001 ? THREE.MathUtils.clamp((((x-c[0])*d.x + (y-c[1])*d.y + (z-c[2])*d.z)/extent + 1)/2, 0, 1) : .5;
+            } else if (mode === 'fractal') {
+                const type=fractalTypes[slot], scale=fractalScales[slot], iterations=fractalIters[slot], style=fractalStyles[slot];
+                sample = (x,y,z) => fractalSample(x,y,z,type,scale,iterations,style);
+            } else if (mode === 'wood') {
+                const type=woodTypes[slot], scale=woodScales[slot], turbulence=woodTurbs[slot], axis=woodAxes[slot];
+                sample = (x,y,z) => woodSample(x,y,z,type,scale,turbulence,axis);
+            } else if (mode === 'stone') {
+                const type=stoneTypes[slot], scale=stoneScales[slot], detail=stoneDetails[slot], style=stoneStyles[slot];
+                sample = (x,y,z) => stoneSample(x,y,z,type,scale,detail,style);
+            } else return {fixed: bits | voxelRGB(a)};
+            return {fixed: null, at: (x,y,z) => bits | voxelRGB(mix.copy(a).lerp(b, sample(x,y,z)))};
+        }
 
-    const cX = (minX + maxX) / 2, cY = (minY + maxY) / 2, cZ = (minZ + maxZ) / 2;
-    const rX = (maxX - minX) / 2, rY = (maxY - minY) / 2, rZ = (maxZ - minZ) / 2;
-    
-    const axis = cylinderAxis;
-    const ru = (axis === 'X' ? rY : rX), rv = (axis === 'X' ? rZ : (axis === 'Y' ? rZ : rY));
-    const invRu = ru > 0 ? 1 / ru : 0, invRv = rv > 0 ? 1 / rv : 0;
-    const cu = axis === 'X' ? cY : cX, cv = axis === 'X' ? cZ : (axis === 'Y' ? cZ : cY);
-    const minW = axis === 'X' ? minX : (axis === 'Y' ? minY : minZ);
-    const maxW = axis === 'X' ? maxX : (axis === 'Y' ? maxY : maxZ);
-    
-    const N = cylinderSides < 3 ? 0 : cylinderSides;
-    const PI_N = N === 0 ? 0 : Math.PI / N;
-    const max_r = N === 0 ? 1 : 1 / Math.cos(PI_N);
-    
-    const loopMinX = axis === 'X' ? minX : Math.floor(cX - rX * max_r);
-    const loopMaxX = axis === 'X' ? maxX : Math.ceil(cX + rX * max_r);
-    const loopMinY = axis === 'Y' ? minY : Math.floor(cY - rY * max_r);
-    const loopMaxY = axis === 'Y' ? maxY : Math.ceil(cY + rY * max_r);
-    const loopMinZ = axis === 'Z' ? minZ : Math.floor(cZ - rZ * max_r);
-    const loopMaxZ = axis === 'Z' ? maxZ : Math.ceil(cZ + rZ * max_r);
+        function prepareFormWriter(f, lo, hi) {
+            checkFormBounds(lo, hi);
+            f.inks = f.paint ? [formInk(0,lo,hi), formInk(1,lo,hi)] : [];
+            // The same corner/centre transform as the released preview, including polar hole filling.
+            const locked = (isDrawing || isErasing) && lockCtx.active;
+            f.syms = locked ? lockCtx.symmetries : activeSymmetries;
+            f.origin = locked ? {...lockCtx.startG} : ZERO_GRID_POS;
+            const simple = f.syms.every(s => !s.p && !s.tx && !s.ty && !s.tz && s.sy===1 && s.sz===1);
+            f.direct = simple && f.syms.length===1 && f.syms[0].sx===1;
+            f.mirror = simple && f.syms.length===2 && f.syms[0].sx===1 && f.syms[1].sx===-1;
+            if (f.mirror) checkFormBounds([-hi[0],lo[1],lo[2]],[-lo[0],hi[1],hi[2]]);
+            f.write = f.direct ? writeVoxelState : f.mirror ? writeMirrorX : null;
+            f.occupied = f.direct ? occupiedColumn : f.mirror ? mirroredColumn : null;
+            f.ticks = 0;
+        }
 
-    // Calculate grid divider positions along the length
-    const divW = new Uint8Array(maxW - minW + 1);
-    if (cylinderDivs > 1) {
-        const step = (maxW - minW) / cylinderDivs;
-        const h = (cylinderDivThick - 1) / 2;
-        for (let i = 1; i < cylinderDivs; i++) {
-            const center = Math.round(i * step);
-            for (let v = Math.ceil(center - h); v <= Math.floor(center + h + 0.001); v++) {
-                if (v >= 0 && v < divW.length) divW[v] = 1;
+        function checkedFormWrite(x,y,z,state) {
+            if (x < -1048576 || x > 1048575 || y < -1048576 || y > 1048575 || z < -1048576 || z > 1048575)
+                throw new RangeError('A symmetry copy extends beyond the VTB coordinate range.');
+            writeVoxelState(x,y,z,state);
+        }
+
+        function* formCopies(f,x,y,z,state) {
+            const dx=x-f.origin.x, dy=y-f.origin.y, dz=z-f.origin.z;
+            for (const s of f.syms) {
+                writeSymmetryCopy(s,dx,dy,dz,state,checkedFormWrite);
+                if (++f.ticks >= 192) { f.ticks=0; yield; }
             }
         }
-    }
 
-    const ribCount = N === 0 ? 8 : N;
-    const ribStep = (2 * Math.PI) / ribCount;
-    const ribOffset = N === 0 ? 0 : (Math.PI / ribCount);
-    const cylinderRibU = new Float64Array(ribCount + 1);
-    const cylinderRibV = new Float64Array(ribCount + 1);
-    const cylinderRibInvLen = new Float64Array(ribCount + 1);
-    for (let i = 0; i <= ribCount; i++) {
-        const angle = i * ribStep - ribOffset;
-        cylinderRibU[i] = ru * Math.cos(angle);
-        cylinderRibV[i] = rv * Math.sin(angle);
-        cylinderRibInvLen[i] = 1 / Math.max(0.5, Math.hypot(cylinderRibU[i], cylinderRibV[i]));
-    }
-
-    const grid = axialGrid(axis,loopMinX,loopMaxX,loopMinY,loopMaxY,loopMinZ,loopMaxZ);
-    const profile = new Uint8Array(grid.size); // Occupied, side wall, and rib bits.
-    for (let u=grid.minU; u<=grid.maxU; u++) for (let v=grid.minV; v<=grid.maxV; v++) {
-        const du=u-cu, dv=v-cv, nu=du*invRu, nv=dv*invRv;
-        const radius = Math.sqrt(nu*nu + nv*nv);
-        let limit = 1;
-        let phi = 0;
-        if (N !== 0 || cylinderMode === 'wireframe') phi = Math.atan2(nv,nu);
-        if (N !== 0 && radius !== 0) {
-            const sector = 2*Math.PI/N;
-            const angle = ((phi+PI_N) % sector + sector) % sector;
-            limit = 1 / Math.cos(angle-PI_N);
-        }
-        if (radius > limit + 0.001) continue;
-        const col = grid.origin + (u-grid.minU)*grid.stride + v-grid.minV;
-        profile[col] = 1;
-        if (cylinderMode === 'wireframe') {
-            if (phi < 0) phi += 2*Math.PI;
-            const nearest = Math.round(((phi+ribOffset) % (2*Math.PI)) / ribStep);
-            const rayU=cylinderRibU[nearest], rayV=cylinderRibV[nearest];
-            if (du*rayU+dv*rayV >= 0 &&
-                Math.abs(du*rayV-dv*rayU)*cylinderRibInvLen[nearest] <= wireSettings.cylinder.width-0.2) profile[col] |= 4;
-        }
-    }
-    for (let u=grid.minU; u<=grid.maxU; u++) for (let v=grid.minV; v<=grid.maxV; v++) {
-        const col = grid.origin + (u-grid.minU)*grid.stride + v-grid.minV;
-        if (profile[col] && (!profile[col-1] || !profile[col+1] || !profile[col-grid.stride] || !profile[col+grid.stride])) profile[col] |= 2;
-    }
-
-    // Keep the original X/Y/Z write order, including where symmetric copies overlap.
-    for (let gx=loopMinX; gx<=loopMaxX; gx++) {
-        const rowX = grid.origin + (gx-loopMinX)*grid.stepX;
-        for (let gy=loopMinY; gy<=loopMaxY; gy++) {
-            let col = rowX + (gy-loopMinY)*grid.stepY;
-            if (grid.stepZ === 0 && !profile[col]) continue;
-            for (let gz=loopMinZ; gz<=loopMaxZ; gz++, col+=grid.stepZ) {
-                const flags = profile[col];
-                if (!flags) continue;
-                const gw = axis === 'X' ? gx : axis === 'Y' ? gy : gz;
-                const cap = gw === minW || gw === maxW, side = !!(flags & 2);
-                const division = divW[gw-minW] === 1;
-                let slot = -1, eraseInside = false;
-                if (cylinderMode === 'solid') slot = division && side ? 1 : 0;
-                else if (cylinderMode === 'shell') {
-                    if (side || (cylinderCap && cap)) slot = division && side ? 1 : 0;
-                    else eraseInside = true;
-                } else if (cylinderMode === 'wireframe') {
-                    if (side || cap) {
-                        if (((cap || division) && side) || (flags & 4) || (division && cylinderCap)) slot = 1;
-                        else if (wireSettings.cylinder.fill && (cylinderCap || !cap)) slot = 0;
-                    } else eraseInside = true;
+        function* formSpan(f,x,y,lo,hi,slot) {
+            if (slot===FORM_SKIP || lo>hi) return;
+            const ink = slot>=0 && f.paint ? f.inks[slot] : null;
+            const fixed = ink ? ink.fixed : 0;
+            if (!ink && f.occupied) {
+                while (lo<=hi) {
+                    const base=lo & ~31, end=Math.min(hi,base+31);
+                    let bits=f.occupied(x,y,base) & (-1 << (lo-base)) & (-1 >>> (31-(end-base)));
+                    while (bits) {
+                        const bit=bits & -bits;
+                        f.write(x,y,base+31-Math.clz32(bit),0);
+                        bits ^= bit;
+                    }
+                    lo=end+1;
+                    if ((f.ticks+=32)>=192) { f.ticks=0; yield; }
                 }
-                if (slot !== -1) {
-                    const color = isPainting ? getDrawColor(gx,gy,gz,loopMinX,loopMaxX,loopMinY,loopMaxY,loopMinZ,loopMaxZ,slot) : null;
-                    setVoxel(gx,gy,gz,isPainting,color,matTypes[slot]);
-                } else if (eraseInside && clearInterior && isPainting) setVoxel(gx,gy,gz,false,null);
+                return;
+            }
+            for (let z=lo; z<=hi; z++) {
+                const state = fixed===null ? ink.at(x,y,z) : fixed;
+                if (f.write) f.write(x,y,z,state);
+                else yield* formCopies(f,x,y,z,state);
+                if (++f.ticks>=192) { f.ticks=0; yield; }
             }
         }
-    }
-    leftMenuNeedsUpdate = true;
-}
 
-function executeTorusTool(startPos, endPos, isPainting) {
-    let s = startPos, e = endPos;
-    if (drawFromCenter) {
-        tempPos.copy(endPos).sub(startPos);
-        s = tempStart.copy(startPos).sub(tempPos);
-        e = endPos;
-    }
 
-    const rMinX = Math.round(s.x / VOXEL_SIZE), rMaxX = Math.round(e.x / VOXEL_SIZE);
-    const rMinY = Math.round(s.y / VOXEL_SIZE), rMaxY = Math.round(e.y / VOXEL_SIZE);
-    const rMinZ = Math.round(s.z / VOXEL_SIZE), rMaxZ = Math.round(e.z / VOXEL_SIZE);
-    const minX = Math.min(rMinX, rMaxX), maxX = Math.max(rMinX, rMaxX);
-    const minY = Math.min(rMinY, rMaxY), maxY = Math.max(rMinY, rMaxY);
-    const minZ = Math.min(rMinZ, rMaxZ), maxZ = Math.max(rMinZ, rMaxZ);
-    if ((maxX - minX) > 600 || (maxY - minY) > 600 || (maxZ - minZ) > 600) return;
-
-    const cX = (minX + maxX) / 2, cY = (minY + maxY) / 2, cZ = (minZ + maxZ) / 2;
-    const rX = (maxX - minX) / 2, rY = (maxY - minY) / 2, rZ = (maxZ - minZ) / 2;
-
-    const axis = torusAxis;
-    const cu = axis === 'X' ? cY : cX;
-    const cv = axis === 'X' ? cZ : (axis === 'Y' ? cZ : cY);
-    const cw = axis === 'X' ? cX : (axis === 'Y' ? cY : cZ);
-    const ru = Math.max(0.5, axis === 'X' ? rY : rX);
-    const rv = Math.max(0.5, axis === 'X' ? rZ : (axis === 'Y' ? rZ : rY));
-    const rw = Math.max(0.5, axis === 'X' ? rX : (axis === 'Y' ? rY : rZ));
-    const invRu = 1 / ru, invRv = 1 / rv;
-
-    const N = torusSides < 3 ? 0 : torusSides;
-    const PI_N = N === 0 ? 0 : Math.PI / N;
-    const sectorAngle = N === 0 ? 0 : 2 * Math.PI / N;
-    const max_r = N === 0 ? 1 : 1 / Math.cos(PI_N);
-
-    const tubeRatio = THREE.MathUtils.clamp(torusTubePct / 100, 0.08, 0.5);
-    const majR = 1.0 - tubeRatio;
-    const sweepRad = THREE.MathUtils.degToRad(torusSweep);
-    const isOpen = torusSweep < 360;
-    const isWire = torusMode === 'wireframe';
-    const isSolid = torusMode === 'solid';
-
-    // Preserve the original torus shape and its half-voxel surface padding.
-    const invEffTubeU = 1.0 / (ru * tubeRatio + 0.55);
-    const invEffTubeV = 1.0 / (rv * tubeRatio + 0.55);
-    const effectiveTubeHeight = rw + 0.55;
-    const invEffRw = 1.0 / effectiveTubeHeight;
-
-    const loopMinX = (axis === 'X' ? minX : Math.floor(cX - rX * max_r)) - 1;
-    const loopMaxX = (axis === 'X' ? maxX : Math.ceil(cX + rX * max_r)) + 1;
-    const loopMinY = (axis === 'Y' ? minY : Math.floor(cY - rY * max_r)) - 1;
-    const loopMaxY = (axis === 'Y' ? maxY : Math.ceil(cY + rY * max_r)) + 1;
-    const loopMinZ = (axis === 'Z' ? minZ : Math.floor(cZ - rZ * max_r)) - 1;
-    const loopMaxZ = (axis === 'Z' ? maxZ : Math.ceil(cZ + rZ * max_r)) + 1;
-
-    // Torus division FIX: calculate a true voxel-space perpendicular distance
-    // to each division ray. The old angular difference * mean radius produced
-    // stretched/thickened bands on scaled and elliptic rings.
-    const ringBandThresh = (isWire ? Math.max(wireSettings.torus.width, torusDivThick) : torusDivThick) * 0.55;
-    const tubeBandThresh = isWire ? Math.max(0.35, wireSettings.torus.width - 0.15) : torusDivThick * 0.55;
-    const ringStepAngle = torusDivs > 1 ? sweepRad / torusDivs : 0;
-    const tubeStepAngle = 2 * Math.PI / torusTubeDivs;
-
-    const ringRayCount = torusDivs > 1 ? torusDivs + 1 : ((isWire && isOpen) ? 2 : 0);
-    const ringRayU = new Float64Array(ringRayCount);
-    const ringRayV = new Float64Array(ringRayCount);
-    const ringRayInvLen = new Float64Array(ringRayCount);
-    for (let i = 0; i < ringRayCount; i++) {
-        const a = torusDivs > 1 ? i * ringStepAngle : (i === 0 ? 0 : sweepRad);
-        const du = ru * Math.cos(a), dv = rv * Math.sin(a);
-        ringRayU[i] = du;
-        ringRayV[i] = dv;
-        ringRayInvLen[i] = 1 / Math.hypot(du, dv);
-    }
-    const isNearRingRay = (index, du, dv, thickness) =>
-        (du * ringRayU[index] + dv * ringRayV[index]) >= 0 &&
-        Math.abs(du * ringRayV[index] - dv * ringRayU[index]) * ringRayInvLen[index] <= thickness;
-
-    const tubeDivCount = isWire ? torusTubeDivs : (torusTubeDivs > 1 ? torusTubeDivs : 0);
-    const tubeRayCos = new Float64Array(tubeDivCount);
-    const tubeRaySin = new Float64Array(tubeDivCount);
-    for (let i = 0; i < tubeDivCount; i++) {
-        const a = i * tubeStepAngle;
-        tubeRayCos[i] = Math.cos(a);
-        tubeRaySin[i] = Math.sin(a);
-    }
-
-    // Polygon corner ribs use the same projected-distance test as the ring divisions.
-    const cornerRayU = isWire && N >= 3 ? new Float64Array(N + 1) : null;
-    const cornerRayV = isWire && N >= 3 ? new Float64Array(N + 1) : null;
-    const cornerRayInvLen = isWire && N >= 3 ? new Float64Array(N + 1) : null;
-    if (cornerRayU) {
-        for (let i = 0; i <= N; i++) {
-            const a = i * sectorAngle - PI_N;
-            cornerRayU[i] = ru * Math.cos(a);
-            cornerRayV[i] = rv * Math.sin(a);
-            cornerRayInvLen[i] = 1 / Math.hypot(cornerRayU[i], cornerRayV[i]);
-        }
-    }
-
-    const grid = axialGrid(axis,loopMinX,loopMaxX,loopMinY,loopMaxY,loopMinZ,loopMaxZ);
-    const outerSpan = new Uint16Array(grid.size), innerSpan = new Uint16Array(grid.size);
-    const highestW = axis === 'X' ? loopMaxX : axis === 'Y' ? loopMaxY : loopMaxZ;
-    for (let u=grid.minU; u<=grid.maxU; u++) for (let v=grid.minV; v<=grid.maxV; v++) {
-        const nu=(u-cu)*invRu, nv=(v-cv)*invRv;
-        let phi = Math.atan2(nv,nu);
-        if (phi < 0) phi += 2*Math.PI;
-        if (isOpen && phi > sweepRad + 0.001) continue;
-        const radius = Math.hypot(nu,nv);
-        let polygonRadius = radius;
-        if (N !== 0 && radius > 0) {
-            const angle = ((phi + PI_N) % sectorAngle + sectorAngle) % sectorAngle;
-            polygonRadius = radius * Math.cos(angle-PI_N);
-        }
-        const c = radius > 0.0001 ? nu/radius : 1, sn = radius > 0.0001 ? nv/radius : 0;
-        const d = (polygonRadius-majR) * Math.hypot(c*ru*invEffTubeU,sn*rv*invEffTubeV);
-        const radialSq = d*d;
-        if (radialSq > 1) continue;
-        // A U/V column has a symmetric interval of axial cells. Binary search
-        // uses the original inclusion test even at floating-point boundaries.
-        let lo = Math.ceil(cw), hi = highestW;
-        while (lo <= hi) {
-            const mid = Math.floor((lo+hi)/2), axial = (mid-cw)*invEffRw;
-            if (radialSq + axial*axial <= 1) lo = mid+1;
-            else hi = mid-1;
-        }
-        if (hi >= Math.ceil(cw)) {
-            const col = grid.origin + (u-grid.minU)*grid.stride + v-grid.minV;
-            outerSpan[col] = 2*(hi-cw)+1; // Zero is empty, including the padded perimeter.
-        }
-    }
-    for (let u=grid.minU; u<=grid.maxU; u++) for (let v=grid.minV; v<=grid.maxV; v++) {
-        const col = grid.origin + (u-grid.minU)*grid.stride + v-grid.minV;
-        if (outerSpan[col] > 2) innerSpan[col] = Math.min(outerSpan[col]-2,
-            outerSpan[col-1],outerSpan[col+1],outerSpan[col-grid.stride],outerSpan[col+grid.stride]);
-    }
-
-    const writeTorusVoxel = (gx, gy, gz, secondary) => {
-        const slot = secondary ? 1 : 0;
-        const color = isPainting ? getDrawColor(
-            gx, gy, gz, loopMinX, loopMaxX, loopMinY, loopMaxY, loopMinZ, loopMaxZ, slot
-        ) : null;
-        setVoxel(gx, gy, gz, isPainting, color, matTypes[slot]);
-    };
-
-    for (let gx=loopMinX; gx<=loopMaxX; gx++) {
-        const rowX = grid.origin + (gx-loopMinX)*grid.stepX;
-        for (let gy=loopMinY; gy<=loopMaxY; gy++) {
-            let col = rowX + (gy-loopMinY)*grid.stepY;
-            let firstZ = loopMinZ, lastZ = loopMaxZ;
-            if (grid.stepZ === 0) {
-                if (!outerSpan[col]) continue;
-                const reach = (outerSpan[col]-1)/2;
-                firstZ = cw-reach; lastZ = cw+reach;
+        // A band ends only where a face, wire, or divider changes state.
+        function formBands(low, high, edgeWidth, divisions, thickness) {
+            const cuts = new Set([low,high+1]);
+            const divs = [];
+            function cut(a,b) {
+                a=Math.max(low,a); b=Math.min(high,b);
+                if (a<=b) { cuts.add(a); cuts.add(b+1); }
             }
-            for (let gz=firstZ; gz<=lastZ; gz++, col+=grid.stepZ) {
-                const gw = axis === 'X' ? gx : axis === 'Y' ? gy : gz;
-                const distance = 2*Math.abs(gw-cw);
-                if (distance >= outerSpan[col]) continue;
-                if (distance < innerSpan[col]) {
-                    if (isSolid) writeTorusVoxel(gx, gy, gz, false);
-                    else if (clearInterior && isPainting) setVoxel(gx, gy, gz, false, null);
-                    continue;
+            cut(low,low); cut(high,high);
+            cut(low,low+edgeWidth-1); cut(high-edgeWidth+1,high);
+            const step=(high-low)/divisions, half=(thickness-1)/2;
+            for (let i=1; i<divisions; i++) {
+                const center=low+Math.round(i*step);
+                const a=Math.ceil(center-half), b=Math.floor(center+half+.001);
+                cut(a,b); divs.push([a,b]);
+            }
+            const edges=Array.from(cuts).sort((a,b)=>a-b), bands=[];
+            for (let i=0; i+1<edges.length; i++) {
+                const a=edges[i], b=edges[i+1]-1;
+                const face=a===low || a===high;
+                const edge=a<low+edgeWidth || a>high-edgeWidth;
+                const div=divs.some(pair => a>=pair[0] && a<=pair[1]);
+                bands.push({a,b,flags:Number(face) | (Number(edge)<<1) | (Number(div)<<2)});
+            }
+            return bands;
+        }
+
+        function boxSlot(x,y,z,mode,internal,fill,clear) {
+            const face=(x|y|z)&1, div=(x|y|z)&4;
+            const edge=Number(!!(x&2))+Number(!!(y&2))+Number(!!(z&2))>=2;
+            const crossing=Number(!!(x&6))+Number(!!(y&6))+Number(!!(z&6))>=2;
+            const grid=div && crossing && (internal || face);
+            if (mode!=='solid' && clear && !face && !(grid && internal)) return FORM_ERASE;
+            if (mode==='wireframe') return edge || grid ? 1 : fill && face ? 0 : FORM_SKIP;
+            return grid ? 1 : mode==='solid' || face ? 0 : FORM_SKIP;
+        }
+
+        function flatForm(f,b,plane) {
+            const lo=b.lo.slice(), hi=b.hi.slice(), mode=boxMode, grid=boxGridMode==='internal';
+            const fill=plane ? planeFill : wireSettings.box.fill, clear=clearInterior;
+            let width=[wireSettings.box.width,wireSettings.box.width,wireSettings.box.width];
+            let divisions=[boxDivX,boxDivY,boxDivZ], thickness=boxDivThick;
+            if (plane) {
+                const span=hi.map((n,i)=>n-lo[i]);
+                const flat=span[0]<=span[1] && span[0]<=span[2] ? 0 : span[2]<=span[0] && span[2]<=span[1] ? 2 : 1;
+                hi[flat]=lo[flat]+planeThick-1;
+                width=lo.map((_,i)=>i!==flat && planeOutline ? planeOutlineThick : 0);
+                divisions=[1,1,1];
+                if (planeGrid) {
+                    divisions[flat===0 ? 1 : 0]=planeDivU;
+                    divisions[flat===2 ? 1 : 2]=planeDivV;
                 }
+                thickness=planeGridThick;
+            }
+            prepareFormWriter(f,lo,hi);
+            const bands=lo.map((n,i)=>formBands(n,hi[i],width[i],divisions[i],thickness));
+            const rows=new Map();
+            const volume=hi.reduce((acc,n,i)=>acc*(n-lo[i]+1),1);
+            if (plane ? fill : mode==='solid') checkDenseForm(f,volume);
+            return (function*(){
+                for (const xb of bands[0]) {
+                    const strips=[];
+                    for (const yb of bands[1]) {
+                        const key=xb.flags*8+yb.flags;
+                        let spans=rows.get(key);
+                        if (!spans) {
+                            spans=[];
+                            for (const zb of bands[2]) {
+                                const slot=plane ? ((xb.flags|yb.flags|zb.flags)&6 ? 1 : fill ? 0 : !f.paint && clear ? FORM_ERASE : FORM_SKIP)
+                                    : boxSlot(xb.flags,yb.flags,zb.flags,mode,grid,fill,clear && f.paint);
+                                if (slot===FORM_SKIP) continue;
+                                const prev=spans[spans.length-1];
+                                if (prev && prev.slot===slot && prev.b+1===zb.a) prev.b=zb.b;
+                                else spans.push({a:zb.a,b:zb.b,slot});
+                            }
+                            rows.set(key,spans);
+                        }
+                        if (spans.length) strips.push({yb,spans});
+                    }
+                    if (!strips.length) continue;
+                    for (let x=xb.a; x<=xb.b; x++) {
+                        for (const {yb,spans} of strips) for (let y=yb.a; y<=yb.b; y++) {
+                            for (const s of spans) yield* formSpan(f,x,y,s.a,s.b,s.slot);
+                        }
+                    }
+                }
+            })();
+        }
 
-                const gu = axis === 'X' ? gy : gx;
-                const gv = axis === 'X' ? gz : (axis === 'Y' ? gz : gy);
+        function sphereForm(f,b) {
+            const {lo,hi}=b, c=hi.map((n,i)=>(lo[i]+n)/2), r=hi.map((n,i)=>(n-lo[i])/2);
+            const inv=r.map(a=>a ? 1/(a*a) : 0);
+            const solid=sphereMode==='solid', clear=f.paint && clearInterior;
+            prepareFormWriter(f,lo,hi);
+            if (solid) checkDenseForm(f,c.reduce((n,v,i)=>n*Math.max(0,Math.floor(v+r[i]/2)-Math.ceil(v-r[i]/2)+1),1));
+            function farZ(x,y) {
+                if (x<lo[0] || x>hi[0] || y<lo[1] || y>hi[1]) return -Infinity;
+                const dx=x-c[0], dy=y-c[1], xy=dx*dx*inv[0]+dy*dy*inv[1];
+                if (xy>1.05) return -Infinity;
+                if (!inv[2]) return hi[2];
+                // Check the two integer neighbours with v4.17's exact predicate at a rounding boundary.
+                let z=Math.min(hi[2],Math.floor(c[2]+Math.sqrt((1.05-xy)/inv[2])));
+                if (z<hi[2] && xy+(z+1-c[2])**2*inv[2]<=1.05) z++;
+                if (xy+(z-c[2])**2*inv[2]>1.05) z--;
+                return z>=c[2] ? z : -Infinity;
+            }
+            return (function*(){
+                for (let x=lo[0]; x<=hi[0]; x++) {
+                    for (let y=lo[1]; y<=hi[1]; y++) {
+                        if (++f.ticks>=192) {f.ticks=0; yield;}
+                        const outer=farZ(x,y);
+                        if (outer===-Infinity) continue;
+                        const first=2*c[2]-outer;
+                        if (solid) { yield* formSpan(f,x,y,first,outer,0); continue; }
+                        const inner=Math.min(outer-1,farZ(x+(x<c[0] ? -1 : 1),y),farZ(x,y+(y<c[1] ? -1 : 1)));
+                        if (inner<c[2]) { yield* formSpan(f,x,y,first,outer,0); continue; }
+                        const innerFirst=2*c[2]-inner;
+                        yield* formSpan(f,x,y,first,innerFirst-1,0);
+                        if (clear) yield* formSpan(f,x,y,innerFirst,inner,FORM_ERASE);
+                        yield* formSpan(f,x,y,inner+1,outer,0);
+                    }
+                }
+            })();
+        }
+
+        // A radial column of a cylinder, cone, or torus is a single interval on its axis.
+        // Four adjacent columns distinguish a side wall from its interior. Keep the
+        // original X/Y/Z write order so overlapping symmetry copies retain their colours.
+        function axialForm(f,b,id) {
+            const cone=id==='triangle', ring=id==='torus';
+            const axis=(cone ? triangleAxis : ring ? torusAxis : cylinderAxis);
+            const wAxis='XYZ'.indexOf(axis), uAxis=wAxis===0 ? 1 : 0, vAxis=wAxis===2 ? 1 : 2;
+            const c=b.hi.map((n,i)=>(n+b.lo[i])/2), r=b.hi.map((n,i)=>(n-b.lo[i])/2);
+            const sides=cone ? (triangleType==='cone' ? 0 : triangleType==='tetra' ? 3 : pyramidLegs) : ring ? torusSides : cylinderSides;
+            const n=sides<3 ? 0 : sides, half=n ? Math.PI/n : 0, expand=n ? 1/Math.cos(half) : 1;
+            const lo=b.lo.map((a,i)=>(i===wAxis ? a : Math.floor(c[i]-r[i]*expand))-(ring ? 1 : 0));
+            const hi=b.hi.map((a,i)=>(i===wAxis ? a : Math.ceil(c[i]+r[i]*expand))+(ring ? 1 : 0));
+            prepareFormWriter(f,lo,hi);
+            const g={axis,wAxis,uAxis,vAxis,lo,hi,n,half,cu:c[uAxis],cv:c[vAxis],cw:c[wAxis],
+                ru:r[uAxis],rv:r[vAxis],rw:r[wAxis],ring,cone,
+                base:cone && b.first[wAxis]>b.last[wAxis] ? hi[wAxis] : lo[wAxis]};
+            g.sign=g.base===lo[wAxis] ? 1 : -1;
+            const profile=ring ? torusProfile(f,g) : taperedProfile(f,g);
+            return rasterAxial(f,g,profile);
+        }
+
+        function taperedProfile(f,g) {
+            const {cone,n,half,cu,cv,ru,rv,lo,hi,base,wAxis,sign}=g;
+            const invU=ru>0 ? 1/ru : 0, invV=rv>0 ? 1/rv : 0, height=hi[wAxis]-lo[wAxis];
+            const mode=cone ? triangleMode : cylinderMode, cap=cone ? triangleCap : cylinderCap;
+            const wire=wireSettings[cone ? 'triangle' : 'cylinder'], width=wire.width, fill=wire.fill;
+            const internal=cone && triangleGridMode==='internal', clear=f.paint && clearInterior;
+            if (mode==='solid') {
+                const portion=cone ? .25 : .7;
+                const count=(c,r)=>Math.max(0,Math.floor(c+portion*r)-Math.ceil(c-portion*r)+1);
+                checkDenseForm(f,count(cu,ru)*count(cv,rv)*(cone ? Math.floor(height/2)+1 : height+1));
+            }
+            const divisions=cone ? triangleDivs : cylinderDivs, thick=cone ? triangleDivThick : cylinderDivThick;
+            const w0=lo[wAxis], w1=hi[wAxis], marks=new Uint8Array(height+1);
+            const cuts=new Set([w0,w1+1]);
+            for (let i=1; i<divisions; i++) {
+                const step=height/divisions;
+                const at=cone ? Math.round(base+sign*i*step) : w0+Math.round(i*step);
+                const a=Math.max(w0,Math.ceil(at-(thick-1)/2)), b=Math.min(w1,Math.floor(at+(thick-1)/2+.001));
+                marks.fill(1,a-w0,b-w0+1); cuts.add(a); cuts.add(b+1);
+            }
+            const coreAt=w=>internal && marks[w-w0] ? 1 : mode==='solid' ? 0 : clear ? FORM_ERASE : FORM_SKIP;
+            const coreCuts=Array.from(cuts).sort((a,b)=>a-b);
+            const coreRuns=internal && divisions>1 ? coreCuts.slice(0,-1).map((a,i)=>({a,b:coreCuts[i+1]-1,slot:coreAt(a)})) : null;
+
+            const legs=n || 8, angleStep=2*Math.PI/legs, offset=n ? half : 0, period=n ? 2*Math.PI/n : 0;
+            const rays=Array.from({length:legs+1},(_,i)=>{
+                const u=ru*Math.cos(i*angleStep-offset), v=rv*Math.sin(i*angleStep-offset);
+                return [u,v,1/Math.max(.5,Math.hypot(u,v))];
+            });
+            const avg=(ru+rv+g.rw)/3;
+            function depth(u,v) {
+                const du=(u-cu)*invU, dv=(v-cv)*invV, radius=Math.sqrt(du*du+dv*dv);
+                let limit=1;
+                if (n && radius!==0) {
+                    const angle=((Math.atan2(dv,du)+half)%period+period)%period;
+                    limit=1/Math.cos(angle-half);
+                }
+                if (radius>limit+.001) return 0;
+                if (!cone || radius===0 || height===0) return height+1;
+                let last=Math.max(0,Math.min(height,Math.floor(height*(1-(radius-.001)/limit))));
+                if (last<height && radius<=limit*(1-(last+1)/height)+.001) last++;
+                if (radius>limit*(1-last/height)+.001) last--;
+                return last+1;
+            }
+            function surface(u,v,w,side) {
+                const division=marks[w-w0]===1, onBase=w===base, onCap=onBase || w===w1;
+                if (cone) {
+                    if (mode!=='solid' && !cap && onBase && !side) return coreAt(w);
+                    if (division) return 1;
+                    if (mode!=='wireframe') return 0;
+                    if (Math.abs(w-base)<width) return 1;
+                    const nu=(u-cu)*invU, nv=(v-cv)*invV, radial=Math.sqrt(nu*nu+nv*nv)*avg;
+                    if (radial<width) return 1;
+                    let phi=Math.atan2(nv,nu); if (phi<0) phi+=2*Math.PI;
+                    const shifted=(phi+offset)%(2*Math.PI), nearest=Math.round(shifted/angleStep)*angleStep;
+                    let diff=Math.abs(shifted-nearest); if (diff>Math.PI) diff=2*Math.PI-diff;
+                    return diff*radial<=width-.2 ? 1 : fill ? 0 : FORM_SKIP;
+                }
+                if (mode==='solid') return division && side ? 1 : 0;
+                if (mode==='shell') return side || (cap && onCap) ? (division && side ? 1 : 0) : coreAt(w);
+                if (!side && !onCap) return coreAt(w);
+                if (side && (onCap || division) || (division && cap)) return 1;
+                const du=u-cu, dv=v-cv;
+                let phi=Math.atan2(dv*invV,du*invU); if (phi<0) phi+=2*Math.PI;
+                const ray=rays[Math.round(((phi+offset)%(2*Math.PI))/angleStep)];
+                const rib=du*ray[0]+dv*ray[1]>=0 && Math.abs(du*ray[1]-dv*ray[0])*ray[2]<=width-.2;
+                return rib ? 1 : fill && (cap || !onCap) ? 0 : FORM_SKIP;
+            }
+            return {depth,surface,coreAt,coreRuns};
+        }
+
+        function* rasterAxial(f,g,p) {
+            const {lo,hi,wAxis,uAxis,vAxis,ring,cw,base,sign}=g;
+            const u0=lo[uAxis], u1=hi[uAxis], v0=lo[vAxis], v1=hi[vAxis], w0=lo[wAxis], w1=hi[wAxis];
+            const width=v1-v0+1, height=u1-u0+1, leafSize=16;
+            let leaves=1; while (leaves*leafSize<width) leaves*=2;
+            // With identity or just X reflection, sorting the axial cells within each
+            // (u,v) column produces exactly the same winners at mirrored crossings:
+            // only the two sources (x,y,z) and (-x,y,z) can meet, in ascending X.
+            const columns=wAxis===2 || f.direct || f.mirror;
+            const keepRows=!columns && wAxis===0;
+            const Depth=w1-w0+1<=65535 ? Uint16Array : Uint32Array;
+            const noMinimum=Depth===Uint16Array ? 65535 : 4294967295;
+            const rowBytes=Depth.BYTES_PER_ELEMENT*(2*(width+2)+(columns ? 0 : 4*leaves));
+            // X-axis forms require all radial rows for X-major symmetry ordering.
+            // Y and Z need only a sliding three-row window, regardless of length.
+            const profileBytes=(keepRows ? height : 1)*(rowBytes+160)+3*(width+2)*Depth.BYTES_PER_ELEMENT;
+            if (profileBytes>FORM_WORK_BYTES) throw new RangeError('Radial profile exceeds 96 MiB. Draw in sections or use a different axis.');
+            const windowRows=Array.from({length:3},()=>new Depth(width+2));
+            function* loadRow(row,u) {
+                if (u<u0 || u>u1) { row.fill(0); return; }
+                for (let i=0; i<width; i++) {
+                    row[i+1]=p.depth(u,v0+i);
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                }
+            }
+            const coreDepth=(outer,radial)=>Math.max(0,Math.min(radial,outer-(ring ? 2 : 1)));
+            function* makeRow(u,prev,cur,next) {
+                const data={u,outer:keepRows ? cur.slice() : cur, radial:new Depth(width+2)};
+                if (!columns) {
+                    data.max=new Depth(2*leaves);
+                    data.min=new Depth(2*leaves).fill(noMinimum);
+                }
+                for (let i=0; i<width; i++) {
+                    const j=i+1, d=cur[j];
+                    const radial=Math.min(d,prev[j],next[j],cur[j-1],cur[j+1]);
+                    data.radial[j]=radial;
+                    if (data.max) {
+                        const k=leaves+(i>>4);
+                        if (d>data.max[k]) data.max[k]=d;
+                        data.min[k]=Math.min(data.min[k],coreDepth(d,radial));
+                    }
+                    if (++f.ticks>=256) { f.ticks=0; yield; }
+                }
+                if (data.max) for (let k=leaves-1; k>0; k--) {
+                    data.max[k]=Math.max(data.max[k*2],data.max[k*2+1]);
+                    data.min[k]=Math.min(data.min[k*2],data.min[k*2+1]);
+                    if (++f.ticks>=512) { f.ticks=0; yield; }
+                }
+                return data;
+            }
+            const level=w=>ring ? 2*Math.abs(w-cw) : Math.abs(w-base);
+            function* rowAtW(row,w) {
+                const d=level(w), allowCore=ring || w!==base, u=row.u;
+                const x=wAxis===0 ? w : u, y=wAxis===0 ? u : w;
+                const core=p.coreAt(w);
+                function* visit(k,start,size) {
+                    if (++f.ticks>=256) { f.ticks=0; yield; }
+                    if (start>=width || row.max[k]<=d) return;
+                    const end=Math.min(start+size,width);
+                    if (allowCore && row.min[k]>d) {
+                        if (core!==FORM_SKIP) yield* formSpan(f,x,y,v0+start,v0+end-1,core);
+                        return;
+                    }
+                    if (size>leafSize) {
+                        yield* visit(k*2,start,size/2);
+                        yield* visit(k*2+1,start+size/2,size/2);
+                        return;
+                    }
+                    let begin=start, last=FORM_SKIP;
+                    for (let i=start; i<=end; i++) {
+                        let slot=FORM_SKIP;
+                        if (i<end && d<row.outer[i+1]) {
+                            const radial=row.radial[i+1];
+                            slot=allowCore && d<coreDepth(row.outer[i+1],radial) ? core : p.surface(u,v0+i,w,d>=radial);
+                        }
+                        if (slot!==last) {
+                            if (last!==FORM_SKIP) yield* formSpan(f,x,y,v0+begin,v0+i-1,last);
+                            begin=i; last=slot;
+                        }
+                    }
+                }
+                yield* visit(1,0,leaves*leafSize);
+            }
+            function* columnSpan(u,v,a,b,slot) {
+                if (slot===FORM_SKIP || a>b) return;
+                if (wAxis===2) { yield* formSpan(f,u,v,a,b,slot); return; }
+                const ink=slot>=0 && f.paint ? f.inks[slot] : null, fixed=ink ? ink.fixed : 0;
+                // This traversal on X or Y is used solely for identity and mirror-X writes.
+                for (let w=a; w<=b; w++) {
+                    const x=wAxis===0 ? w : u, y=wAxis===0 ? u : w;
+                    if (!ink && !getChunkFast(x>>5,y>>5,v>>5) && !(f.mirror && getChunkFast((-x)>>5,y>>5,v>>5))) {
+                        // A reflected X chunk ends at the other side of zero's chunk alignment.
+                        const tail=f.mirror && wAxis===0 ? Math.min(31-(w&31),(-w)&31) : 31-(w&31);
+                        w=Math.min(b,w+tail);
+                    } else f.write(x,y,v,fixed===null ? ink.at(x,y,v) : fixed);
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                }
+            }
+            function* axialColumns(row) {
+                const u=row.u;
+                for (let i=0; i<width; i++) {
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                    const outer=row.outer[i+1], radial=row.radial[i+1], v=v0+i;
+                    if (!outer) continue;
+                    const inner=coreDepth(outer,radial), reach=(outer-1)/2;
+                    const low=ring ? cw-reach : Math.min(base,base+sign*(outer-1));
+                    const high=ring ? cw+reach : Math.max(base,base+sign*(outer-1));
+                    const hasCore=inner>(ring ? 0 : 1);
+                    const a=ring ? cw-(inner-1)/2 : Math.min(base+sign,base+sign*(inner-1));
+                    const b=ring ? cw+(inner-1)/2 : Math.max(base+sign,base+sign*(inner-1));
+                    let z=low;
+                    while (z<=high) {
+                        if (hasCore && z===a) {
+                            if (p.coreRuns) {
+                                for (const run of p.coreRuns) if (run.slot!==FORM_SKIP && run.b>=a && run.a<=b)
+                                    yield* columnSpan(u,v,Math.max(a,run.a),Math.min(b,run.b),run.slot);
+                            } else yield* columnSpan(u,v,a,b,p.coreAt(a));
+                            z=b+1;
+                        } else {
+                            const slot=p.surface(u,v,z,level(z)>=radial);
+                            if (slot!==FORM_SKIP) yield* columnSpan(u,v,z,z,slot);
+                            z++;
+                            if (++f.ticks>=192) { f.ticks=0; yield; }
+                        }
+                    }
+                }
+            }
+            let [prev,cur,next]=windowRows;
+            yield* loadRow(cur,u0);
+            const stored=keepRows ? [] : null;
+            for (let u=u0; u<=u1; u++) {
+                yield* loadRow(next,u+1);
+                const row=yield* makeRow(u,prev,cur,next);
+                if (stored) stored.push(row);
+                else if (columns) yield* axialColumns(row);
+                else for (let w=w0; w<=w1; w++) yield* rowAtW(row,w);
+                const old=prev; prev=cur; cur=next; next=old;
+            }
+            if (stored) for (let w=w0; w<=w1; w++) for (const row of stored) yield* rowAtW(row,w);
+        }
+
+        function torusProfile(f,g) {
+            const {n:N,half:PI_N,cu,cv,cw}=g, sectorAngle=N===0 ? 0 : 2*Math.PI/N;
+            const ru=Math.max(.5,g.ru), rv=Math.max(.5,g.rv), rw=Math.max(.5,g.rw);
+            const invRu=1/ru, invRv=1/rv;
+            const fill=wireSettings.torus.fill, wireWidth=wireSettings.torus.width;
+            const divisions=torusDivs, clear=f.paint && clearInterior;
+            const tubeRatio = THREE.MathUtils.clamp(torusTubePct / 100, 0.08, 0.5);
+            const majR = 1.0 - tubeRatio;
+            const sweepRad = THREE.MathUtils.degToRad(torusSweep);
+            const isOpen = torusSweep < 360;
+            const isWire = torusMode === 'wireframe';
+            const isSolid = torusMode === 'solid';
+
+            // Preserve the original torus shape and its half-voxel surface padding.
+            const invEffTubeU = 1.0 / (ru * tubeRatio + 0.55);
+            const invEffTubeV = 1.0 / (rv * tubeRatio + 0.55);
+            const effectiveTubeHeight = rw + 0.55;
+            const invEffRw = 1.0 / effectiveTubeHeight;
+
+            // Torus division FIX: calculate a true voxel-space perpendicular distance
+            // to each division ray. The old angular difference * mean radius produced
+            // stretched/thickened bands on scaled and elliptic rings.
+            const ringBandThresh = (isWire ? Math.max(wireSettings.torus.width, torusDivThick) : torusDivThick) * 0.55;
+            const tubeBandThresh = isWire ? Math.max(0.35, wireSettings.torus.width - 0.15) : torusDivThick * 0.55;
+            const ringStepAngle = torusDivs > 1 ? sweepRad / torusDivs : 0;
+            const tubeStepAngle = 2 * Math.PI / torusTubeDivs;
+
+            const ringRayCount = torusDivs > 1 ? torusDivs + 1 : ((isWire && isOpen) ? 2 : 0);
+            const ringRayU = new Float64Array(ringRayCount);
+            const ringRayV = new Float64Array(ringRayCount);
+            const ringRayInvLen = new Float64Array(ringRayCount);
+            for (let i = 0; i < ringRayCount; i++) {
+                const a = torusDivs > 1 ? i * ringStepAngle : (i === 0 ? 0 : sweepRad);
+                const du = ru * Math.cos(a), dv = rv * Math.sin(a);
+                ringRayU[i] = du;
+                ringRayV[i] = dv;
+                ringRayInvLen[i] = 1 / Math.hypot(du, dv);
+            }
+            const isNearRingRay = (index, du, dv, thickness) =>
+                (du * ringRayU[index] + dv * ringRayV[index]) >= 0 &&
+                Math.abs(du * ringRayV[index] - dv * ringRayU[index]) * ringRayInvLen[index] <= thickness;
+
+            const tubeDivCount = isWire ? torusTubeDivs : (torusTubeDivs > 1 ? torusTubeDivs : 0);
+            const tubeRayCos = new Float64Array(tubeDivCount);
+            const tubeRaySin = new Float64Array(tubeDivCount);
+            for (let i = 0; i < tubeDivCount; i++) {
+                const a = i * tubeStepAngle;
+                tubeRayCos[i] = Math.cos(a);
+                tubeRaySin[i] = Math.sin(a);
+            }
+
+            // Polygon corner ribs use the same projected-distance test as the ring divisions.
+            const cornerRayU = isWire && N >= 3 ? new Float64Array(N + 1) : null;
+            const cornerRayV = isWire && N >= 3 ? new Float64Array(N + 1) : null;
+            const cornerRayInvLen = isWire && N >= 3 ? new Float64Array(N + 1) : null;
+            if (cornerRayU) {
+                for (let i = 0; i <= N; i++) {
+                    const a = i * sectorAngle - PI_N;
+                    cornerRayU[i] = ru * Math.cos(a);
+                    cornerRayV[i] = rv * Math.sin(a);
+                    cornerRayInvLen[i] = 1 / Math.hypot(cornerRayU[i], cornerRayV[i]);
+                }
+            }
+
+
+            const highestW=g.hi[g.wAxis];
+            function depth(u,v) {
+                const nu=(u-cu)*invRu, nv=(v-cv)*invRv;
+                let phi = Math.atan2(nv,nu);
+                if (phi < 0) phi += 2*Math.PI;
+                if (isOpen && phi > sweepRad + 0.001) return 0;
+                const radius = Math.hypot(nu,nv);
+                let polygonRadius = radius;
+                if (N !== 0 && radius > 0) {
+                    const angle = ((phi + PI_N) % sectorAngle + sectorAngle) % sectorAngle;
+                    polygonRadius = radius * Math.cos(angle-PI_N);
+                }
+                const c = radius > 0.0001 ? nu/radius : 1, sn = radius > 0.0001 ? nv/radius : 0;
+                const d = (polygonRadius-majR) * Math.hypot(c*ru*invEffTubeU,sn*rv*invEffTubeV);
+                const radialSq = d*d;
+                if (radialSq > 1) return 0;
+                let high=Math.min(highestW,Math.floor(cw+Math.sqrt(1-radialSq)*effectiveTubeHeight));
+                const inside=w=>radialSq+((w-cw)*invEffRw)**2<=1;
+                if (high<highestW && inside(high+1)) high++;
+                if (!inside(high)) high--;
+                return high>=Math.ceil(cw) ? 2*(high-cw)+1 : 0;
+            }
+            function surface(gu,gv,gw) {
                 const worldU = gu - cu, worldV = gv - cv;
                 const nu = worldU * invRu, nv = worldV * invRv;
                 let phi = Math.atan2(nv, nu);
@@ -7564,9 +7692,9 @@ function executeTorusTool(startPos, endPos, isPainting) {
                 const r_norm = Math.hypot(nu, nv);
 
                 let isRingDiv = false;
-                if (torusDivs > 1) {
-                    const nearest = Math.max(0, Math.min(torusDivs, Math.round(phi / ringStepAngle)));
-                    // For a partial sweep, index torusDivs must use the final
+                if (divisions > 1) {
+                    const nearest = Math.max(0, Math.min(divisions, Math.round(phi / ringStepAngle)));
+                    // For a partial sweep, index divisions must use the final
                     // endpoint angle, not wrap back to the zero-angle seam.
                     isRingDiv = isNearRingRay(nearest, worldU, worldV, ringBandThresh);
                 } else if (isWire && isOpen) {
@@ -7607,280 +7735,285 @@ function executeTorusTool(startPos, endPos, isPainting) {
                         const corner = Math.round(shiftedPhi / sectorAngle);
                         const du = cornerRayU[corner], dv = cornerRayV[corner];
                         isRib = worldU * du + worldV * dv >= 0 &&
-                            Math.abs(worldU * dv - worldV * du) * cornerRayInvLen[corner] <= wireSettings.torus.width - 0.2;
+                            Math.abs(worldU * dv - worldV * du) * cornerRayInvLen[corner] <= wireWidth - 0.2;
                     }
-                    if (isRib) writeTorusVoxel(gx, gy, gz, true);
-                    else if (wireSettings.torus.fill) writeTorusVoxel(gx, gy, gz, false);
+                    return isRib ? 1 : fill ? 0 : FORM_SKIP;
                 } else {
-                    writeTorusVoxel(gx, gy, gz, isRingDiv || isTubeDiv);
-                }
-            }
-        }
-    }
-    leftMenuNeedsUpdate = true;
-}
-
-        function executeTriangleTool(startPos, endPos, isPainting) {
-    let s = startPos, e = endPos;
-    if (drawFromCenter) {
-        tempPos.copy(endPos).sub(startPos);
-        s = tempStart.copy(startPos).sub(tempPos);
-        e = endPos;
-    }
-
-    const rMinX = Math.round(s.x / VOXEL_SIZE), rMaxX = Math.round(e.x / VOXEL_SIZE);
-    const rMinY = Math.round(s.y / VOXEL_SIZE), rMaxY = Math.round(e.y / VOXEL_SIZE);
-    const rMinZ = Math.round(s.z / VOXEL_SIZE), rMaxZ = Math.round(e.z / VOXEL_SIZE);
-    
-    const minX = Math.min(rMinX, rMaxX), maxX = Math.max(rMinX, rMaxX);
-    const minY = Math.min(rMinY, rMaxY), maxY = Math.max(rMinY, rMaxY);
-    const minZ = Math.min(rMinZ, rMaxZ), maxZ = Math.max(rMinZ, rMaxZ);
-
-    if ((maxX - minX) > 600 || (maxY - minY) > 600 || (maxZ - minZ) > 600) return;
-
-    const axMap = { 
- 
-        'X': { minW: minX, maxW: maxX, startW: Math.round(s.x / VOXEL_SIZE), endW: rMaxX }, 
-        'Y': { minW: minY, maxW: maxY, startW: Math.round(s.y / VOXEL_SIZE), endW: rMaxY }, 
-        'Z': { minW: minZ, maxW: maxZ, startW: Math.round(s.z / VOXEL_SIZE), endW: rMaxZ } 
-    };
-    const ax = axMap[triangleAxis];
-    const isFlipped = ax.startW > ax.endW;
-    const baseW = isFlipped ? ax.maxW : ax.minW;
-    
-    const cX = (minX + maxX) / 2, cY = (minY + maxY) / 2, cZ = (minZ + maxZ) / 2;
-    const rX = (maxX - minX) / 2, rY = (maxY - minY) / 2, rZ = (maxZ - minZ) / 2;
-    
-    const N = (triangleType === 'cone') ? 0 : (triangleType === 'tetra' ? 3 : pyramidLegs);
-    const max_r = N === 0 ? 1 : 1 / Math.cos(Math.PI / N);
-    
-    const loopMinX = triangleAxis === 'X' ? minX : Math.floor(cX - rX * max_r);
-    const loopMaxX = triangleAxis === 'X' ? maxX : Math.ceil(cX + rX * max_r);
-    const loopMinY = triangleAxis === 'Y' ? minY : Math.floor(cY - rY * max_r);
-    const loopMaxY = triangleAxis === 'Y' ? maxY : Math.ceil(cY + rY * max_r);
-    const loopMinZ = triangleAxis === 'Z' ? minZ : Math.floor(cZ - rZ * max_r);
-    const loopMaxZ = triangleAxis === 'Z' ? maxZ : Math.ceil(cZ + rZ * max_r);
-    
-    const cu = triangleAxis === 'X' ? cY : cX, cv = triangleAxis === 'X' ? cZ : (triangleAxis === 'Y' ? cZ : cY);
-    const ru = triangleAxis === 'X' ? rY : rX, rv = triangleAxis === 'X' ? rZ : (triangleAxis === 'Y' ? rZ : rY);
-    const invRu = ru > 0 ? 1 / ru : 0, invRv = rv > 0 ? 1 / rv : 0;
-    const PI_N = N === 0 ? 0 : Math.PI / N;
-    
-    const isInside = (gx, gy, gz) => {
-        const gw = triangleAxis === 'X' ? gx : (triangleAxis === 'Y' ? gy : gz);
-        const gu = triangleAxis === 'X' ? gy : gx, gv = triangleAxis === 'X' ? gz : (triangleAxis === 'Y' ? gz : gy);
-        if (gw < ax.minW || gw > ax.maxW) return false;
-        const h = (ax.maxW === ax.minW) ? 0 : Math.abs(gw - baseW) / (ax.maxW - ax.minW);
-        const nu = (gu - cu) * invRu, nv = (gv - cv) * invRv;
-        const r_norm = Math.sqrt(nu * nu + nv * nv);
-        if (r_norm === 0) return true;
-        let r_limit = 1.0;
-        if (N !== 0) {
-            const phi = Math.atan2(nv, nu);
-            const angle = ((phi + PI_N) % (2 * Math.PI / N) + (2 * Math.PI / N)) % (2 * Math.PI / N);
-            r_limit = 1.0 / Math.cos(angle - PI_N);
-        }
-        return r_norm <= r_limit * (1 - h) + 0.001;
-    };
-
-    const divW = new Uint8Array(ax.maxW - ax.minW + 1);
-    if (triangleDivs > 1) {
-        const step = (ax.maxW - ax.minW) / triangleDivs;
-        for (let i = 1; i < triangleDivs; i++) {
-            const center = Math.round(isFlipped ? ax.maxW - i * step : ax.minW + i * step);
-            const half = (triangleDivThick - 1) / 2;
-            for (let v = Math.ceil(center - half); v <= Math.floor(center + half + 0.001); v++) {
-                const idx = v - ax.minW;
-                if (idx >= 0 && idx < divW.length) divW[idx] = 1;
-            }
-        }
-    }
-
-    const dimX = loopMaxX - loopMinX + 3;
-    const dimY = loopMaxY - loopMinY + 3;
-    const dimZ = loopMaxZ - loopMinZ + 3;
-    const strideY = dimX;
-    const strideZ = dimX * dimY;
-    const reqSize = dimX * dimY * dimZ;
-    if (!window._sharedShapeOccGrid || window._sharedShapeOccGrid.length < reqSize) {
-        window._sharedShapeOccGrid = new Uint8Array(reqSize);
-    }
-    const occGrid = window._sharedShapeOccGrid;
-    occGrid.fill(0, 0, reqSize);
-
-    for (let gx = loopMinX; gx <= loopMaxX; gx++) {
-        const ix = gx - loopMinX + 1;
-        for (let gy = loopMinY; gy <= loopMaxY; gy++) {
-            const iyOffset = (gy - loopMinY + 1) * strideY + ix;
-            for (let gz = loopMinZ; gz <= loopMaxZ; gz++) {
-                if (isInside(gx, gy, gz)) {
-                    occGrid[iyOffset + (gz - loopMinZ + 1) * strideZ] = 1;
-                }
-            }
-        }
-    }
-
-    const N_legs = N === 0 ? 8 : N;
-    const legStep = (2 * Math.PI) / N_legs;
-    const legOffset = N === 0 ? 0 : (Math.PI / N_legs);
-    const avgRad = (rX + rY + rZ) / 3;
-
-    for (let gx = loopMinX; gx <= loopMaxX; gx++) {
-        const ix = gx - loopMinX + 1;
-        for (let gy = loopMinY; gy <= loopMaxY; gy++) {
-            const iyOffset = (gy - loopMinY + 1) * strideY + ix;
-            for (let gz = loopMinZ; gz <= loopMaxZ; gz++) {
-                const idx = iyOffset + (gz - loopMinZ + 1) * strideZ;
-                if (occGrid[idx] === 0) continue;
-
-                const cMain = getDrawColor(gx, gy, gz, loopMinX, loopMaxX, loopMinY, loopMaxY, loopMinZ, loopMaxZ, 0);
-                const cSec = getDrawColor(gx, gy, gz, loopMinX, loopMaxX, loopMinY, loopMaxY, loopMinZ, loopMaxZ, 1);
-                const gw = triangleAxis === 'X' ? gx : (triangleAxis === 'Y' ? gy : gz);
-                const gu = triangleAxis === 'X' ? gy : gx, gv = triangleAxis === 'X' ? gz : (triangleAxis === 'Y' ? gz : gy);
-
-                let isSurf = (occGrid[idx + 1] === 0 || occGrid[idx - 1] === 0 ||
-                              occGrid[idx + strideY] === 0 || occGrid[idx - strideY] === 0 ||
-                              occGrid[idx + strideZ] === 0 || occGrid[idx - strideZ] === 0);
-
-                if ((triangleMode === 'shell' || triangleMode === 'wireframe') && isSurf && !triangleCap && gw === baseW) {
-                    let sideEdge = false;
-                    if (triangleAxis === 'X') sideEdge = (occGrid[idx + strideY] === 0 || occGrid[idx - strideY] === 0 || occGrid[idx + strideZ] === 0 || occGrid[idx - strideZ] === 0);
-                    else if (triangleAxis === 'Y') sideEdge = (occGrid[idx + 1] === 0 || occGrid[idx - 1] === 0 || occGrid[idx + strideZ] === 0 || occGrid[idx - strideZ] === 0);
-                    else sideEdge = (occGrid[idx + 1] === 0 || occGrid[idx - 1] === 0 || occGrid[idx + strideY] === 0 || occGrid[idx - strideY] === 0);
-                    if (!sideEdge) isSurf = false;
+                    return isRingDiv || isTubeDiv ? 1 : 0;
                 }
 
-                let isDivV = (triangleDivs > 1 && divW[gw - ax.minW] === 1);
-                if (triangleGridMode === 'surface' && !isSurf) isDivV = false;
+            }
+            return {depth,surface,coreAt:()=>isSolid ? 0 : clear ? FORM_ERASE : FORM_SKIP, coreRuns:null};
+        }
 
-                let isE = false;
-                if (triangleMode === 'wireframe' && isSurf) {
-                    isE = Math.abs(gw - baseW) < wireSettings.triangle.width;
-                    if (!isE) {
-                        const nu = (gu - cu) * invRu, nv = (gv - cv) * invRv;
-                        const r_scaled = Math.sqrt(nu * nu + nv * nv) * avgRad;
-                        if (r_scaled < wireSettings.triangle.width) {
-                            isE = true;
-                        } else {
-                            let phi = Math.atan2(nv, nu); if (phi < 0) phi += 2 * Math.PI;
-                            const shifted = (phi + legOffset) % (2 * Math.PI);
-                            const nearest = Math.round(shifted / legStep) * legStep;
-                            let diff = Math.abs(shifted - nearest);
-                            if (diff > Math.PI) diff = 2 * Math.PI - diff;
-                            if (diff * r_scaled <= (wireSettings.triangle.width - 0.2)) isE = true;
+
+        function platonicForm(f,b) {
+            const [minX,minY,minZ]=b.lo, [maxX,maxY,maxZ]=b.hi;
+            const cX=(minX+maxX)/2,cY=(minY+maxY)/2,cZ=(minZ+maxZ)/2;
+            const rX=(maxX-minX)/2,rY=(maxY-minY)/2,rZ=(maxZ-minZ)/2;
+            prepareFormWriter(f,b.lo,b.hi);
+            let positions, faces=[], edges=[];
+            if (platonicType==='tetrahedron') {
+                positions=[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]];
+                faces=[[0,1,2],[0,2,3],[0,3,1],[1,3,2]];
+            } else if (platonicType==='octahedron') {
+                positions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+                faces=[[0,2,4],[0,4,3],[0,3,5],[0,5,2],[1,2,5],[1,5,3],[1,3,4],[1,4,2]];
+            } else if (platonicType==='icosahedron') {
+                const t=(1+Math.sqrt(5))/2;
+                positions=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],
+                    [0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
+                faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+                    [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+            } else {
+                const t=(1+Math.sqrt(5))/2, s=1/t;
+                positions=[[1,1,1],[1,1,-1],[1,-1,1],[1,-1,-1],[-1,1,1],[-1,1,-1],[-1,-1,1],[-1,-1,-1],
+                    [0,s,t],[0,s,-t],[0,-s,t],[0,-s,-t],[s,t,0],[s,-t,0],[-s,t,0],[-s,-t,0],[t,0,s],[t,0,-s],[-t,0,s],[-t,0,-s]];
+                const pentagons=[[0,12,14,4,8],[0,8,10,2,16],[0,16,17,1,12],[1,9,11,3,17],[1,12,14,5,9],[2,13,15,6,10],
+                    [2,16,17,3,13],[3,11,7,15,13],[4,14,5,19,18],[4,18,6,10,8],[5,19,7,11,9],[6,18,19,7,15]];
+                for (const [a,b,c,d,e] of pentagons) {
+                    faces.push([a,b,c],[a,c,d],[a,d,e]);
+                    edges.push([a,b],[b,c],[c,d],[d,e],[e,a]);
+                }
+            }
+            const verts=positions.map(p=>new THREE.Vector3(...p).normalize());
+            if (platonicType!=='dodecahedron') {
+                const mids=new Map();
+                function midpoint(a,b) {
+                    const key=Math.min(a,b)*65536+Math.max(a,b);
+                    if (mids.has(key)) return mids.get(key);
+                    const i=verts.length;
+                    verts.push(new THREE.Vector3().addVectors(verts[a],verts[b]).normalize());
+                    mids.set(key,i);
+                    return i;
+                }
+                for (let level=1; level<icosahedronDivs; level++) {
+                    const next=[];
+                    for (const [a,b,c] of faces) {
+                        const ab=midpoint(a,b), bc=midpoint(b,c), ca=midpoint(c,a);
+                        next.push([a,ab,ca],[b,bc,ab],[c,ca,bc],[ab,bc,ca]);
+                    }
+                    faces=next;
+                }
+                for (const [a,b,c] of faces) edges.push([a,b],[b,c],[c,a]);
+            }
+            for (const v of verts) v.set(cX+v.x*rX,cY+v.y*rY,cZ+v.z*rZ);
+            const fill=wireSettings.icosahedron.fill, width=wireSettings.icosahedron.width;
+            const clear=clearInterior && f.paint, mode=icosahedronMode, needBounds=mode==='solid' || clear;
+            const seen=new Map(), bounds=new Map();
+            let usedBytes=0, lastSeenKey=NaN, lastSeen=null;
+            function allocate(bytes) {
+                usedBytes+=bytes;
+                if (usedBytes>FORM_WORK_BYTES) throw new RangeError('Platonic surface exceeds 96 MiB of working memory. Draw it in sections.');
+            }
+            // Eight-cubed bit tiles avoid a JS Set entry for every sampled surface voxel.
+            function marked(x,y,z,mark) {
+                const cx=x>>3, cy=y>>3, cz=z>>3;
+                const key=cx>=-65536 && cx<65536 && cy>=-65536 && cy<65536 && cz>=-65536 && cz<65536
+                    ? chunkKey(cx,cy,cz) : cx+','+cy+','+cz;
+                if (key!==lastSeenKey) { lastSeenKey=key; lastSeen=seen.get(key); }
+                if (!lastSeen) {
+                    if (!mark) return false;
+                    allocate(160);
+                    seen.set(key,lastSeen=new Uint32Array(16));
+                }
+                const local=(x&7)|((y&7)<<3)|((z&7)<<6), word=local>>5, bit=1<<(local&31);
+                const was=lastSeen[word]&bit;
+                if (mark) lastSeen[word]|=bit;
+                return !!was;
+            }
+            function include(x,y,z) {
+                const key=(x>>5)+(z>>5)*131072;
+                let tile=bounds.get(key);
+                if (!tile) {
+                    allocate(8320);
+                    tile={low:new Int32Array(1024).fill(maxY+1), high:new Int32Array(1024).fill(minY-1)};
+                    bounds.set(key,tile);
+                }
+                const i=(x&31)|((z&31)<<5);
+                if (y<tile.low[i]) tile.low[i]=y;
+                if (y>tile.high[i]) tile.high[i]=y;
+            }
+            function* point(x,y,z,slot,sx=x,sy=y,sz=z) {
+                if (x<minX || x>maxX || y<minY || y>maxY || z<minZ || z>maxZ || marked(x,y,z,true)) return;
+                if (needBounds) include(x,y,z);
+                const ink=f.paint ? f.inks[slot] : null;
+                const state=ink ? ink.fixed ?? ink.at(sx,sy,sz) : 0;
+                if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
+            }
+            return (function*(){
+                if (mode==='wireframe') {
+                    const edgePoint=new THREE.Vector3(), r=width-1, directed=new Set();
+                    for (const [a,b] of edges) {
+                        const key=a*verts.length+b;
+                        if (directed.has(key)) continue;
+                        directed.add(key);
+                        const p=verts[a], q=verts[b], steps=Math.max(1,Math.ceil(p.distanceTo(q)*2));
+                        let lx=NaN,ly=NaN,lz=NaN;
+                        for (let i=0; i<=steps; i++) {
+                            edgePoint.lerpVectors(p,q,i/steps);
+                            const x=Math.round(edgePoint.x), y=Math.round(edgePoint.y), z=Math.round(edgePoint.z);
+                            if (x===lx && y===ly && z===lz) continue;
+                            lx=x; ly=y; lz=z;
+                            for (let dx=-r; dx<=r; dx++) for (let dy=-r; dy<=r; dy++) {
+                                const reach=Math.floor(Math.sqrt(r*r+.1-dx*dx-dy*dy));
+                                for (let dz=-reach; dz<=reach; dz++) {
+                                    yield* point(x+dx,y+dy,z+dz,1,x,y,z);
+                                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                                }
+                            }
                         }
                     }
                 }
-
-                if (triangleMode === 'wireframe') {
-                    if (isSurf) {
-                        if (isE || isDivV) setVoxel(gx, gy, gz, isPainting, cSec, matTypes[1]);
-                        else if (wireSettings.triangle.fill) setVoxel(gx, gy, gz, isPainting, cMain, matTypes[0]);
-                    } else {
-                        if (isDivV && triangleGridMode === 'internal') setVoxel(gx, gy, gz, isPainting, cSec, matTypes[1]);
-                        else if (clearInterior && isPainting) setVoxel(gx, gy, gz, false, null);
+                if (mode!=='wireframe' || fill || clear) for (const face of faces) {
+                    const p=verts[face[0]], q=verts[face[1]], r=verts[face[2]];
+                    const steps=Math.max(1,Math.ceil(Math.max(p.distanceTo(q),q.distanceTo(r),r.distanceTo(p))*2));
+                    for (let i=0; i<=steps; i++) for (let j=0; j<=steps-i; j++) {
+                        const a=i/steps, b=j/steps, c=(steps-i-j)/steps;
+                        const x=Math.round(p.x*a+q.x*b+r.x*c), y=Math.round(p.y*a+q.y*b+r.y*c), z=Math.round(p.z*a+q.z*b+r.z*c);
+                        if (mode==='wireframe' && !fill) include(x,y,z);
+                        else yield* point(x,y,z,0);
+                        if (++f.ticks>=192) { f.ticks=0; yield; }
                     }
-                } else if (triangleMode === 'shell') {
-                    if (isSurf) {
-                        if (isDivV) setVoxel(gx, gy, gz, isPainting, cSec, matTypes[1]);
-                        else setVoxel(gx, gy, gz, isPainting, cMain, matTypes[0]);
-                    } else if (isDivV && triangleGridMode === 'internal') {
-                        setVoxel(gx, gy, gz, isPainting, cSec, matTypes[1]);
-                    } else if (clearInterior && isPainting) setVoxel(gx, gy, gz, false, null);
-                } else {
-                    if (isDivV && (triangleGridMode === 'internal' || isSurf)) setVoxel(gx, gy, gz, isPainting, cSec, matTypes[1]);
-                    else setVoxel(gx, gy, gz, isPainting, cMain, matTypes[0]);
                 }
-            }
-        }
-    }
-    leftMenuNeedsUpdate = true;
-}
-        function executePlaneTool(start, end, isP) {
-    let s = new THREE.Vector3().copy(start), e = new THREE.Vector3().copy(end);
-    if (drawFromCenter) {
-        tempPos.copy(e).sub(s);
-        s.sub(tempPos);
-    }
-
-    const rMinX = Math.round(s.x / VOXEL_SIZE), rMaxX = Math.round(e.x / VOXEL_SIZE);
-    const rMinY = Math.round(s.y / VOXEL_SIZE), rMaxY = Math.round(e.y / VOXEL_SIZE);
-    const rMinZ = Math.round(s.z / VOXEL_SIZE), rMaxZ = Math.round(e.z / VOXEL_SIZE);
-    
-    let bMinX = Math.min(rMinX, rMaxX), bMaxX = Math.max(rMinX, rMaxX);
-    let bMinY = Math.min(rMinY, rMaxY), bMaxY = Math.max(rMinY, rMaxY);
-    let bMinZ = Math.min(rMinZ, rMaxZ), bMaxZ = Math.max(rMinZ, rMaxZ);
-
-    const dx = bMaxX - bMinX, dy = bMaxY - bMinY, dz = bMaxZ - bMinZ;
-    let flat = 'y';
-    if (dx <= dy && dx <= dz) flat = 'x';
-    else if (dz <= dx && dz <= dy) flat = 'z';
-
-    const depth = planeThick - 1;
-    if (flat === 'x') bMaxX = bMinX + depth;
-    else if (flat === 'y') bMaxY = bMinY + depth;
-    else if (flat === 'z') bMaxZ = bMinZ + depth;
-
-    if ((bMaxX - bMinX) > 600 || (bMaxY - bMinY) > 600 || (bMaxZ - bMinZ) > 600) return;
-
-    // Determine 2D coordinate mapping based on orientation
-    let minU, maxU, minV, maxV;
-    if (flat === 'x') { minU = bMinY; maxU = bMaxY; minV = bMinZ; maxV = bMaxZ; }
-    else if (flat === 'y') { minU = bMinX; maxU = bMaxX; minV = bMinZ; maxV = bMaxZ; }
-    else { minU = bMinX; maxU = bMaxX; minV = bMinY; maxV = bMaxY; }
-
-    const spanU = maxU - minU, spanV = maxV - minV;
-    const oT = planeOutlineThick - 1;
-    const gT = planeGridThick - 1;
-
-    for (let gx = bMinX; gx <= bMaxX; gx++) {
-        for (let gy = bMinY; gy <= bMaxY; gy++) {
-            for (let gz = bMinZ; gz <= bMaxZ; gz++) {
-                // Map current 3D coord to 2D plane coord
-                let u = (flat === 'x') ? gy : gx;
-                let v = (flat === 'z') ? gy : gz;
-                const relU = u - minU, relV = v - minV;
-
-                let isOutline = false;
-                if (planeOutline) {
-                    if (relU <= oT || relU >= spanU - oT || relV <= oT || relV >= spanV - oT) isOutline = true;
-                }
-
-                let isGrid = false;
-                if (planeGrid) {
-                    if (planeDivU > 1) {
-                        const stepU = spanU / planeDivU;
-                        for (let i = 1; i < planeDivU; i++) {
-                            const lineU = Math.round(i * stepU);
-                            if (Math.abs(relU - lineU) <= gT / 2) isGrid = true;
-                        }
-                    }
-                    if (planeDivV > 1) {
-                        const stepV = spanV / planeDivV;
-                        for (let i = 1; i < planeDivV; i++) {
-                            const lineV = Math.round(i * stepV);
-                            if (Math.abs(relV - lineV) <= gT / 2) isGrid = true;
+                if (needBounds) for (let x=minX; x<=maxX; x++) {
+                    for (let baseZ=minZ & ~31; baseZ<=maxZ; baseZ+=32) {
+                        if (++f.ticks>=192) { f.ticks=0; yield; }
+                        const tile=bounds.get((x>>5)+(baseZ>>5)*131072);
+                        if (!tile) continue;
+                        for (let z=Math.max(minZ,baseZ); z<=Math.min(maxZ,baseZ+31); z++) {
+                            const i=(x&31)|((z&31)<<5);
+                            for (let y=tile.low[i]; y<=tile.high[i]; y++) {
+                                if (!marked(x,y,z,false)) yield* formSpan(f,x,y,z,z,mode==='solid' ? 0 : FORM_ERASE);
+                                if (++f.ticks>=192) { f.ticks=0; yield; }
+                            }
                         }
                     }
                 }
+            })();
+        }
 
-                const cMain = getDrawColor(gx, gy, gz, bMinX, bMaxX, bMinY, bMaxY, bMinZ, bMaxZ, 0);
-                const cSec = getDrawColor(gx, gy, gz, bMinX, bMaxX, bMinY, bMaxY, bMinZ, bMaxZ, 1);
-
-                if (isOutline || isGrid) {
-                    setVoxel(gx, gy, gz, isP, cSec, matTypes[1]);
-                } else if (planeFill) {
-                    setVoxel(gx, gy, gz, isP, cMain, matTypes[0]);
-                } else if (!isP && clearInterior) {
-                    // If erasing and fill is off, we still want to erase the volume
-                    setVoxel(gx, gy, gz, false, null);
+        const formStatusCanvas=document.createElement('canvas');
+        formStatusCanvas.width=640; formStatusCanvas.height=96;
+        const formStatusTexture=new THREE.CanvasTexture(formStatusCanvas);
+        formStatusTexture.colorSpace=THREE.SRGBColorSpace;
+        const formStatusMesh=new THREE.Mesh(new THREE.PlaneGeometry(.24,.036),
+            new THREE.MeshBasicMaterial({map:formStatusTexture,side:THREE.DoubleSide,transparent:true,depthTest:false,depthWrite:false}));
+        formStatusMesh.visible=false; formStatusMesh.renderOrder=100;
+        formStatusMesh.position.set(0,.055,-.12); formStatusMesh.rotation.x=-Math.PI/4;
+        xrRight.add(formStatusMesh);
+        const formStatusPanel=document.getElementById('form-status');
+        const formStatusText=document.getElementById('form-message');
+        const cancelFormButton=document.getElementById('cancel-form');
+        let formNoticeUntil=0, formLastText='';
+        function formStatus(message='',hint='') {
+            const cancel=!!formJob && formJob.phase==='build';
+            formStatusPanel.hidden=!message; cancelFormButton.hidden=!cancel;
+            formStatusText.textContent=message;
+            formStatusMesh.visible=!!message;
+            const key=message+'|'+hint;
+            if (!message || key===formLastText) return;
+            formLastText=key;
+            const ctx=formStatusCanvas.getContext('2d');
+            ctx.fillStyle='#19251e';ctx.fillRect(0,0,640,96);
+            ctx.strokeStyle='#93b382';ctx.lineWidth=4;ctx.strokeRect(2,2,636,92);
+            ctx.textAlign='center';ctx.fillStyle='#f0e8d3';ctx.font='bold 25px monospace';
+            ctx.fillText(message,320,hint ? 39 : 56,610);
+            if (hint) { ctx.font='18px monospace';ctx.fillStyle='#ffb064';ctx.fillText(hint,320,75,610); }
+            formStatusTexture.needsUpdate=true;
+        }
+        function finishForm(job,message='') {
+            formJob=null;
+            if (message) formNoticeUntil=performance.now()+7000;
+            else formNoticeUntil=0;
+            formStatus(message);
+            leftMenuNeedsUpdate=rightMenuNeedsUpdate=globalMenuNeedsUpdate=true;
+            flushDirtyChunks();
+            job.resolve();
+        }
+        function cancelForm(message='Shape cancelled') {
+            const job=formJob;
+            if (!job || job.phase!=='build') return;
+            job.iterator=null;
+            if (!job.history.count) { finishForm(job,message); return; }
+            job.phase='rollback';job.result=message;job.replayed=0;
+            job.iterator=job.history.replaySteps(true,job);
+            job.nextStatus=0;
+            formStatus('Restoring original voxels…');
+        }
+        cancelFormButton.addEventListener('click',()=>cancelForm());
+        window.addEventListener('keydown',event=>{
+            if (event.key==='Escape' && formJob?.phase==='build') {event.preventDefault();cancelForm();}
+        });
+        function newFormJob(name,phase,history) {
+            const now=performance.now();
+            const job={name,phase,history,replayed:0,nextStatus:now+180,nextFlush:now+300};
+            job.finished=new Promise(resolve=>{job.resolve=resolve;});
+            formJob=job;formNoticeUntil=0;formStatus();
+            return job;
+        }
+        function beginForm(id,start,end,paint) {
+            if (formJob) return;
+            const name=studioTools.find(tool=>tool.id===id).name;
+            const job=newFormJob(name,'build',new FormHistory());
+            job.paint=paint;
+            try {
+                const b=formBounds(start,end,drawFromCenter,id==='icosahedron' && icosahedronLock);
+                if (id==='plane' || id==='box') job.iterator=flatForm(job,b,id==='plane');
+                else if (id==='quadsphere') job.iterator=sphereForm(job,b);
+                else if (id==='icosahedron') job.iterator=platonicForm(job,b);
+                else job.iterator=axialForm(job,b,id);
+            } catch (error) { cancelForm(error.message); }
+        }
+        function replayForm(history,undo) {
+            const job=newFormJob('shape',undo ? 'undo' : 'redo',history);
+            job.iterator=history.replaySteps(undo,job);
+        }
+        function pumpForm() {
+            const job=formJob, now=performance.now();
+            if (!job) {
+                if (formNoticeUntil && now>=formNoticeUntil) { formNoticeUntil=0; formStatus(); }
+                return;
+            }
+            const deadline=now+(renderer.xr.isPresenting ? 3 : 8);
+            const old=currentStrokeChanges, tracker=currentStrokeVoxelTracker;
+            try {
+                currentStrokeChanges=job.phase==='build' ? job.history : null;
+                currentStrokeVoxelTracker=null;
+                do {
+                    if (job.iterator.next().done) {
+                        if (job.phase==='build' && job.history.count) {
+                            undoStack.push(job.history);
+                            if (undoStack.length>MAX_UNDO_STEPS) retireOldestStroke();
+                            redoStack.length=0;
+                        } else if (job.phase==='undo') { undoStack.pop(); redoStack.push(job.history); }
+                        else if (job.phase==='redo') { redoStack.pop(); undoStack.push(job.history); }
+                        finishForm(job,job.result); return;
+                    }
+                } while (performance.now()<deadline);
+                if (now>=job.nextStatus) {
+                    const count=(job.phase==='build' ? job.history.count : job.replayed).toLocaleString();
+                    const action={build:job.paint ? 'Drawing' : 'Erasing',rollback:'Restoring',undo:'Undoing',redo:'Redoing'}[job.phase];
+                    formStatus(action+' '+job.name+' · '+count,job.phase==='build' ? 'X TO CANCEL' : '');
+                    job.nextStatus=now+300;
                 }
+            } catch(error) {
+                console.warn('Voxel form',error);
+                if (job.phase==='build') cancelForm(error.message);
+                else {
+                    // Restore the intended replay if the model store reports a transient write error.
+                    // Reapplying the same complete journal is idempotent, including repeated cells.
+                    if (!job.retried) {
+                        job.retried=true;job.replayed=0;
+                        job.iterator=job.history.replaySteps(job.phase!=='redo',job);
+                    } else finishForm(job,'Shape history could not finish: '+error.message);
+                }
+            } finally {
+                currentStrokeChanges=old;currentStrokeVoxelTracker=tracker;
             }
         }
-    }
-    leftMenuNeedsUpdate = true;
-}
-let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=false, rightMenuHovered=false, globalMenuHovered=false, leftMenuHovered=false, colorMenuHovered=false;
+
+        let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=false, rightMenuHovered=false, globalMenuHovered=false, leftMenuHovered=false, colorMenuHovered=false;
         let rightMenuUV={x:0,y:0}, globalMenuUV={x:0,y:0}, leftMenuUV={x:0,y:0}, colorMenuUV={x:0,y:0}, isRightGripping=false, isLeftGripping=false;
         const prevRightPos=new THREE.Vector3(), prevLeftPos=new THREE.Vector3(), prevMid=new THREE.Vector3(), prevHandVec=new THREE.Vector3(), rightPos=new THREE.Vector3(), leftPos=new THREE.Vector3(), rightDir=new THREE.Vector3(), leftDir=new THREE.Vector3(), rightTargetLocal=new THREE.Vector3(), leftTargetLocal=new THREE.Vector3(), lastPaintedPos=new THREE.Vector3(Infinity,Infinity,Infinity), lastErasedPos=new THREE.Vector3(Infinity,Infinity,Infinity);
         const lastPaintedQuatRight = new THREE.Quaternion();
@@ -8188,7 +8321,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             }
             if(s.history.count){
                 undoStack.push(s.history);
-                if(undoStack.length>MAX_UNDO_STEPS)spareStrokeBuffer=undoStack.shift();
+                if(undoStack.length>MAX_UNDO_STEPS)retireOldestStroke();
                 redoStack.length=0;rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
             }
             s.tracker.clear();
@@ -8531,7 +8664,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         function finishRelaxStroke(s,commit) {
             if(commit && s.history.count) {
                 undoStack.push(s.history);
-                if(undoStack.length>MAX_UNDO_STEPS) spareStrokeBuffer=undoStack.shift();
+                if(undoStack.length>MAX_UNDO_STEPS) retireOldestStroke();
                 redoStack.length=0;rightMenuNeedsUpdate=globalMenuNeedsUpdate=leftMenuNeedsUpdate=true;
             }
             s.tracker.clear();relaxStroke=s.next || null;
@@ -8569,11 +8702,13 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
 
         function performUndo() {
+            if (formJob) { if (formJob.phase==='build') cancelForm(); return; }
             if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performUndo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
             if (softStroke) { softStroke.finished.then(performUndo); return; }
             if (hasSelection) cancelSelection();
             if (undoStack.length === 0) return;
+            if (undoStack[undoStack.length-1] instanceof FormHistory) { replayForm(undoStack[undoStack.length-1],true); return; }
             const step = undoStack.pop();
             redoStack.push(step); 
             
@@ -8587,11 +8722,13 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         }
 
         function performRedo() {
+            if (formJob) { return; }
             if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performRedo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
             if (softStroke) { softStroke.finished.then(performRedo); return; }
             if (hasSelection) cancelSelection();
             if (redoStack.length === 0) return;
+            if (redoStack[redoStack.length-1] instanceof FormHistory) { replayForm(redoStack[redoStack.length-1],false); return; }
             const step = redoStack.pop();
             undoStack.push(step); 
             
@@ -8609,6 +8746,10 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
 
         function onSelectStart(event) {
+            if (formJob || ((isDrawing || isErasing) && studioTools.some(t=>t.id===activeTool && t.kind==='Shape'))) {
+                if (formJob || (this===xrRight ? !isDrawing : !isErasing)) blockedFormPresses.add(this);
+                return;
+            }
             // Completely bypass native select events when analog pressure is driving the brush or sculpt
             if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
             
@@ -8842,6 +8983,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
         }
 
         function onSelectEnd(event) {
+            if (blockedFormPresses.delete(this) || formJob) return;
             if (this===xrRight && softRightPress) {
                 softRightPress=false;
                 if(relaxStroke) endRelaxStroke(true); else releaseSoftPull();
@@ -8877,29 +9019,29 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                         if (lineSheetType !== 'point') lastArcPoints = [];
                     }
 
-                    if(activeTool==='box'&&isPreviewingBox){ executeBoxTool(drawStartPos,rightTargetLocal,true); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
+                    if(activeTool==='box'&&isPreviewingBox){ beginForm('box',drawStartPos,rightTargetLocal,true); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
                     if(activeTool==='extrude'&&isPreviewingExtrude){ executeExtrudeTool(drawStartPos,rightTargetLocal,true); isPreviewingExtrude=false; boxPreviewMesh.visible=false; }
 
-                    if(activeTool==='quadsphere'&&isPreviewingSphere){ executeQuadSphereTool(drawStartPos,rightTargetLocal,true); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
-                    if(activeTool==='cylinder'&&isPreviewingCylinder){ executeCylinderTool(drawStartPos,rightTargetLocal,true); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
-                    if(activeTool==='torus'&&isPreviewingTorus){ executeTorusTool(drawStartPos,rightTargetLocal,true); isPreviewingTorus=false; torusPreviewMesh.visible=false; } 
-                    if(activeTool==='plane'&&isPreviewingPlane){ executePlaneTool(drawStartPos,rightTargetLocal,true); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
-                    if(activeTool==='triangle'&&isPreviewingTriangle){ executeTriangleTool(drawStartPos,rightTargetLocal,true); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
-                    if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ executeIcosahedronTool(drawStartPos,rightTargetLocal,true); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
+                    if(activeTool==='quadsphere'&&isPreviewingSphere){ beginForm('quadsphere',drawStartPos,rightTargetLocal,true); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
+                    if(activeTool==='cylinder'&&isPreviewingCylinder){ beginForm('cylinder',drawStartPos,rightTargetLocal,true); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
+                    if(activeTool==='torus'&&isPreviewingTorus){ beginForm('torus',drawStartPos,rightTargetLocal,true); isPreviewingTorus=false; torusPreviewMesh.visible=false; } 
+                    if(activeTool==='plane'&&isPreviewingPlane){ beginForm('plane',drawStartPos,rightTargetLocal,true); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
+                    if(activeTool==='triangle'&&isPreviewingTriangle){ beginForm('triangle',drawStartPos,rightTargetLocal,true); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
+                    if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ beginForm('icosahedron',drawStartPos,rightTargetLocal,true); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
                     lastPaintedPos.set(Infinity,Infinity,Infinity); 
                 } 
             }
             else if (this === xrLeft) { 
                 isErasing=false;
                 
-                if(activeTool==='box'&&isPreviewingBox){ executeBoxTool(drawStartPos,leftTargetLocal,false); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
+                if(activeTool==='box'&&isPreviewingBox){ beginForm('box',drawStartPos,leftTargetLocal,false); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
                 if(activeTool==='extrude'&&isPreviewingExtrude){ executeExtrudeTool(drawStartPos,leftTargetLocal,false); isPreviewingExtrude=false; boxPreviewMesh.visible=false; }
 
-                if(activeTool==='quadsphere'&&isPreviewingSphere){ executeQuadSphereTool(drawStartPos,leftTargetLocal,false); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
-                if(activeTool==='cylinder'&&isPreviewingCylinder){ executeCylinderTool(drawStartPos,leftTargetLocal,false); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
-                if(activeTool==='torus'&&isPreviewingTorus){ executeTorusTool(drawStartPos,leftTargetLocal,false); isPreviewingTorus=false; torusPreviewMesh.visible=false; }                 if(activeTool==='plane'&&isPreviewingPlane){ executePlaneTool(drawStartPos,leftTargetLocal,false); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
-                if(activeTool==='triangle'&&isPreviewingTriangle){ executeTriangleTool(drawStartPos,leftTargetLocal,false); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
-                if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ executeIcosahedronTool(drawStartPos,leftTargetLocal,false); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
+                if(activeTool==='quadsphere'&&isPreviewingSphere){ beginForm('quadsphere',drawStartPos,leftTargetLocal,false); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
+                if(activeTool==='cylinder'&&isPreviewingCylinder){ beginForm('cylinder',drawStartPos,leftTargetLocal,false); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
+                if(activeTool==='torus'&&isPreviewingTorus){ beginForm('torus',drawStartPos,leftTargetLocal,false); isPreviewingTorus=false; torusPreviewMesh.visible=false; }                 if(activeTool==='plane'&&isPreviewingPlane){ beginForm('plane',drawStartPos,leftTargetLocal,false); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
+                if(activeTool==='triangle'&&isPreviewingTriangle){ beginForm('triangle',drawStartPos,leftTargetLocal,false); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
+                if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ beginForm('icosahedron',drawStartPos,leftTargetLocal,false); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
                 lastErasedPos.set(Infinity,Infinity,Infinity); 
             }
             hideAllPreviews();
@@ -8908,7 +9050,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             // Commit changes to undo stack AFTER all tools have finished executing
             if (currentStrokeChanges && currentStrokeChanges.count > 0) {
                 undoStack.push(currentStrokeChanges);
-                if (undoStack.length > MAX_UNDO_STEPS) spareStrokeBuffer = undoStack.shift();
+                if (undoStack.length > MAX_UNDO_STEPS) retireOldestStroke();
                 redoStack.length = 0; // Clear redo history on new action
                 globalMenuNeedsUpdate = true;
                 leftMenuNeedsUpdate = true;
@@ -8927,6 +9069,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
 
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
+                blockedFormPresses.delete(controller);
                 if (controller===xrRight) {
                     endRelaxStroke();
                     if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -8940,7 +9083,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             controller.addEventListener('connected', ({data}) => {
                 if (data.handedness === 'right') {
                     xrRight = controller; gripRight = grip;
-                    controller.add(rightLaserLine, rightMenuMesh, globalMenuMesh, joyColorMesh);
+                    controller.add(rightLaserLine, rightMenuMesh, globalMenuMesh, joyColorMesh, formStatusMesh);
                 } else if (data.handedness === 'left') {
                     xrLeft = controller; gripLeft = grip;
                     controller.add(leftLaserLine, leftMenuMesh, colorMenuMesh);
@@ -8948,6 +9091,7 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
             });
         }
         renderer.xr.addEventListener('sessionend', () => {
+            blockedFormPresses.clear();
             endRelaxStroke();
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
             softRightPress=softGuides.visible=false;
@@ -9012,7 +9156,10 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                     const x = gamepad.buttons[4]?.pressed || false;
                     const y = gamepad.buttons[5]?.pressed || false;
                     if (!x) xConsumedBySheet = false;
-                    if (x && !lastLeftBtnX && !y && inPointSheet() && lastArcPoints.length > 0) {
+                    if (x && !lastLeftBtnX && !y && formJob?.phase==='build') {
+                        xConsumedBySheet=true; cancelForm();
+                    }
+                    if (x && !lastLeftBtnX && !y && !xConsumedBySheet && inPointSheet() && lastArcPoints.length > 0) {
                         endPointSheet();
                         xConsumedBySheet = true;
                     }
@@ -9552,9 +9699,13 @@ let isDrawing=false, isErasing=false, isColorPicking=false, menuClickActive=fals
                 if(needsSync(lineWireframeMesh, showM)) syncMirrorProxies(lineWireframeMesh, getMirrorProxies(lineWireframeMesh), showM);
                 
             }
+            if (formJob || formNoticeUntil) pumpForm();
             if (softStroke) pumpSoftPull();
             if (relaxStroke) pumpRelaxStroke();
-            if (softStroke?.phase!=='apply' && !relaxStroke?.applying) flushDirtyChunks();
+            if (softStroke?.phase!=='apply' && !relaxStroke?.applying && (!formJob || hudTime>=formJob.nextFlush)) {
+                flushDirtyChunks();
+                if (formJob) formJob.nextFlush=hudTime+300;
+            }
             updateSurfaceDisplay(performance.now());
             renderer.render(scene, camera);
 
