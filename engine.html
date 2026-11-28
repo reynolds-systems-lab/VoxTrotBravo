@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.19
+    VoxTrotBravo v4.20
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.19</title>
+    <title>VoxTrotBravo v4.20</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -40,6 +40,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 #file-controls-overlay{width:max-content;align-items:center;bottom:80px}
 #xr-launch{position:absolute;z-index:1002;bottom:12px;left:50%;transform:translateX(-50%);text-align:center;width:max-content;max-width:96vw}
 #xr-launch button{padding:9px 18px;cursor:pointer}#xr-launch button:disabled{color:#ccc8be;background:#373a3b;cursor:default}
+#download-vr-save[hidden]{display:none}#download-vr-save{max-width:15em}
 #session-status{display:block;margin:4px auto 0;width:fit-content;max-width:96vw;background:#272929;color:#eee9dc;font:12px/1.3 Arial,sans-serif}
 #loading-overlay{background:#cec8b8}.spinner{border-radius:0;border-color:#aaa796;border-top-color:#89394b}
 @media(max-width:570px){#ui-container{max-width:57vw}.brand-head{gap:4px;padding:6px}.brand-head h1{font-size:15px}.brand-mark{width:19px;height:20px}.brand-logo{gap:4px}.command{grid-template-columns:65px 1fr;font-size:10px}.command b{font-size:10px}#workspace-status{min-width:0;width:37vw}.status-heading,.status-detail{flex-wrap:wrap}.status-value{font-size:16px}#tools-drawer{max-width:94vw}#file-controls-overlay{width:95vw;bottom:86px}.overlay-action-btn{padding:6px}}
@@ -57,13 +58,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.19</h2>
+        <h2>VoxTrotBravo v4.20</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.19</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.20</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
@@ -82,6 +83,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
     <div id="file-controls-overlay" class="glass-surface" role="toolbar" aria-label="Project file controls">
         <span class="dock-mark">PROJECT</span>
         <button id="save-button-overlay" class="overlay-action-btn">Save .VTB</button>
+        <select id="download-vr-save" class="overlay-action-btn" aria-label="Download a VR save" title="Copy a VR save to a .vtb file" hidden><option value="">Download VR save…</option></select>
         <button id="load-button-overlay" class="overlay-action-btn">Open .VTB</button>
         <button id="folder-button-overlay" class="overlay-action-btn" title="Grant folder access before entering VR to read/write project files directly">Link folder</button>
         <button id="export-button-overlay" class="overlay-action-btn">Export .OBJ</button>
@@ -4082,7 +4084,7 @@ if (cy >= 60 && cy <= 90) {
                 if (vrStatusMsg) {
                     globalMenuCtx.fillStyle = '#393d39';
                     globalMenuCtx.font = 'bold 20px sans-serif';
-                    globalMenuCtx.fillText(vrStatusMsg, 256, 930);
+                    globalMenuCtx.fillText(vrStatusMsg, 256, 930, 468);
                 }
 
                 globalMenuTexture.needsUpdate = true;
@@ -4120,7 +4122,8 @@ if (cy >= 60 && cy <= 90) {
                         const label = `[${item.source}] ${item.name} ${kb ? '(' + kb + ')' : ''}`;
                         drawButton(globalMenuCtx, 30, rowY, item.source === 'VR' ? 365 : 452, 92, label, false);
                         if (item.source === 'VR') {
-                            drawButton(globalMenuCtx, 405, rowY, 77, 92, 'DEL', false);
+                            drawButton(globalMenuCtx, 405, rowY, 77, 43, 'COPY', false);
+                            drawButton(globalMenuCtx, 405, rowY+49, 77, 43, 'DEL', false);
                         }
                     }
                 }
@@ -4137,7 +4140,7 @@ if (cy >= 60 && cy <= 90) {
                 if (vrStatusMsg) {
                     globalMenuCtx.fillStyle = '#393d39';
                     globalMenuCtx.font = 'bold 20px sans-serif';
-                    globalMenuCtx.fillText(vrStatusMsg, 256, 930);
+                    globalMenuCtx.fillText(vrStatusMsg, 256, 930, 468);
                 }
 
                 globalMenuTexture.needsUpdate = true;
@@ -4287,7 +4290,8 @@ if (cy >= 60 && cy <= 90) {
                     const item = vrFileList[startIdx + slot];
                     if (item && cy >= rowY && cy <= rowY + 92) {
                         if (item.source === 'VR' && cx >= 405 && cx <= 482) {
-                            deleteVTBFromStorage(item.name);
+                            if (cy <= rowY+43) copyStoredVTB(item.name);
+                            else if (cy >= rowY+49) deleteVTBFromStorage(item.name);
                         } else if (cx >= 30 && cx <= (item.source === 'VR' ? 395 : 482)) {
                             loadVTBItemInVR(item);
                             globalMenuMode = 'main';
@@ -4403,63 +4407,68 @@ if (cy >= 60 && cy <= 90) {
             });
         }
 
-        async function saveVTBToIDB(fileName, uint8Data) {
-            try {
-                const db = await openVTBDatabase();
-                await new Promise((resolve, reject) => {
-                    const tx = db.transaction('vtb_files', 'readwrite');
-                    const copy = new Uint8Array(uint8Data.byteLength);
-                    copy.set(uint8Data);
-                    tx.objectStore('vtb_files').put({
-                        name: fileName,
-                        data: copy.buffer,
-                        size: copy.byteLength,
-                        updated: Date.now()
-                    });
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => reject(tx.error);
-                });
-                db.close();
-            } catch (e) {
-                console.warn('IndexedDB save warning:', e);
-            }
+        // The file menu reads primary keys only. Old records contain large ArrayBuffers.
+        // Optional display metadata can be rebuilt when a project is opened or saved.
+        const vtbFileInfo = new Map();
+        const vtbInfoKey = name => 'VoxTrotBravo.vtbInfo.' + name;
+        function rememberVTBInfo(name, size, updated) {
+            const info = {size, updated};
+            vtbFileInfo.set(name, info);
+            try { localStorage.setItem(vtbInfoKey(name), JSON.stringify(info)); } catch { /* optional */ }
+        }
+        function cachedVTBInfo(name) {
+            if (vtbFileInfo.has(name)) return vtbFileInfo.get(name);
+            let info = null;
+            try { info = JSON.parse(localStorage.getItem(vtbInfoKey(name))); } catch { /* optional */ }
+            return info || {size:0, updated:0};
         }
 
-        async function deleteVTBFromStorage(fileName) {
+        async function vtbRequest(operation) {
+            const db = await openVTBDatabase();
             try {
-                const db = await openVTBDatabase();
-                await new Promise((resolve, reject) => {
-                    const tx = db.transaction('vtb_files', 'readwrite');
-                    tx.objectStore('vtb_files').delete(fileName);
-                    tx.oncomplete = () => resolve();
-                    tx.onerror = () => reject(tx.error);
-                });
-                db.close();
-                setVRStatus(`Deleted ${fileName}`);
-                await refreshVRFileList();
-            } catch (e) {
-                console.warn('IndexedDB delete warning:', e);
-            }
-        }
-
-        async function refreshVRFileList() {
-            const list = [];
-            try {
-                const db = await openVTBDatabase();
-                const records = await new Promise((resolve, reject) => {
+                return await new Promise((resolve, reject) => {
                     const tx = db.transaction('vtb_files', 'readonly');
-                    const req = tx.objectStore('vtb_files').getAll();
-                    req.onsuccess = () => resolve(req.result || []);
-                    req.onerror = () => reject(req.error);
+                    const request = operation(tx.objectStore('vtb_files'));
+                    request.onsuccess = () => resolve(request.result);
+                    request.onerror = () => reject(request.error);
+                    tx.onabort = () => reject(tx.error || new Error('VR storage read interrupted.'));
                 });
-                db.close();
-                for (let i = 0; i < records.length; i++) {
-                    const r = records[i];
-                    list.push({ name: r.name, size: r.size, updated: r.updated || 0, source: 'VR', buffer: r.data });
-                }
-            } catch (e) {
-                console.warn('IndexedDB list warning:', e);
-            }
+            } finally { db.close(); }
+        }
+        async function changeVTBRecord(operation) {
+            const db = await openVTBDatabase();
+            try {
+                await new Promise((resolve, reject) => {
+                    const tx = db.transaction('vtb_files', 'readwrite');
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = tx.onabort = () => reject(tx.error || new Error('VR storage write interrupted.'));
+                    const request = operation(tx.objectStore('vtb_files'));
+                    request.onerror = () => reject(request.error || tx.error || new Error('VR storage write failed.'));
+                });
+            } finally { db.close(); }
+        }
+        async function saveVTBToIDB(name, data) {
+            const updated = Date.now();
+            await changeVTBRecord(store => store.put({name, data, size:data.size, updated}));
+            rememberVTBInfo(name, data.size, updated);
+        }
+        async function deleteVTBFromStorage(name) {
+            try {
+                await changeVTBRecord(store => store.delete(name));
+                vtbFileInfo.delete(name);
+                try { localStorage.removeItem(vtbInfoKey(name)); } catch { /* optional */ }
+                setVRStatus('Deleted ' + name);
+                await refreshVRFileList();
+            } catch (err) { setVRStatus('Delete failed — ' + (err.message || err.name)); }
+        }
+
+        let vtbListRevision = 0;
+        async function refreshVRFileList() {
+            const revision = ++vtbListRevision, list = [];
+            try {
+                const names = await vtbRequest(store => store.getAllKeys());
+                for (const name of names) list.push({name, ...cachedVTBInfo(name), source:'VR'});
+            } catch (err) { console.warn('IndexedDB list warning:', err); }
 
             if (vrDirectoryHandle) {
                 try {
@@ -4475,23 +4484,79 @@ if (cy >= 60 && cy <= 90) {
             }
 
             list.sort((a, b) => b.updated - a.updated);
+            if (revision !== vtbListRevision) return;
             vrFileList = list;
+            updateStoredVTBOptions(list);
             globalMenuNeedsUpdate = true;
+        }
+
+        async function storedVTB(name) {
+            const record = await vtbRequest(store => store.get(name));
+            if (!record?.data) throw new Error('The saved project could not be found.');
+            const size = record.size ?? record.data.size ?? record.data.byteLength;
+            rememberVTBInfo(name, size, record.updated || 0);
+            return record.data;
+        }
+
+        // Copy the stored bytes directly. This also recovers older VR saves
+        // without opening the project or re-encoding the model under the controllers.
+        async function copyStoredVTB(name) {
+            let writable = null;
+            try {
+                let handle;
+                if (!renderer.xr.isPresenting && window.showSaveFilePicker) {
+                    try {
+                        handle = await window.showSaveFilePicker({suggestedName:name, types:[{
+                            description:'VoxTrotBravo Scene (.vtb)', accept:{'application/octet-stream':['.vtb']}
+                        }]});
+                    } catch (err) { if (err.name === 'AbortError') return; }
+                } else if (renderer.xr.isPresenting && vrSaveLocation === 'folder' && vrDirectoryHandle) {
+                    try { handle = await vrDirectoryHandle.getFileHandle(name, {create:true}); } catch { /* use download */ }
+                }
+                vtbMessage('Copying ' + name + '…');
+                const data = await storedVTB(name);
+                const file = data instanceof Blob ? data : new Blob([data], {type:'application/octet-stream'});
+                if (handle) {
+                    try {
+                        writable = await handle.createWritable();
+                        await eachVTBBlock(file.stream(), block => writable.write(block));
+                        await writable.close();
+                        vtbMessage('File saved — ' + (handle.name || name));
+                        return;
+                    } catch (err) {
+                        if (writable) await writable.abort().catch(() => {});
+                        console.warn('VR copy to file failed; using download.', err);
+                    }
+                }
+                downloadVTB(file, name);
+                vtbMessage('Download requested — ' + name);
+            } catch (err) { vtbMessage('Copy failed — ' + (err.message || err.name)); }
+        }
+
+        function updateStoredVTBOptions(list) {
+            const select = document.getElementById('download-vr-save');
+            if (!select) return;
+            select.length = 1;
+            let count = 0;
+            for (const item of list) if (item.source === 'VR') {
+                const option = document.createElement('option');
+                option.value = item.name;
+                option.textContent = item.name;
+                select.appendChild(option);
+                count++;
+            }
+            select.hidden = !count;
         }
 
         async function loadVTBItemInVR(item) {
             try {
                 setVRStatus(`Loading ${item.name}...`);
-                let buf = item.buffer;
-                if (!buf && item.handle) {
-                    const file = await item.handle.getFile();
-                    buf = await file.arrayBuffer();
-                }
-                if (buf) {
-                    if (!await loadFromVTB(buf)) return;
-                    vrFileName = item.name.replace(/\.vtb$/i, '');
-                    setVRStatus(`Loaded ${item.name}`);
-                }
+                let data;
+                if (item.handle) data = await item.handle.getFile();
+                else data = await storedVTB(item.name);
+                if (!await loadFromVTB(data)) return;
+                vrFileName = item.name.replace(/\.vtb$/i, '');
+                setVRStatus('Loaded ' + item.name);
             } catch (e) {
                 console.error('VR Load failed:', e);
                 setVRStatus('Error loading file');
@@ -4692,301 +4757,498 @@ if (cy >= 60 && cy <= 90) {
             console.log("Export Complete");
         }
 
-        // --- Reusable Scratch Buffers for Zero-GC .VTB Serialization ---
-        const vtbScratchR = new Uint8Array(CHUNK_VOL);
-        const vtbScratchG = new Uint8Array(CHUNK_VOL);
-        const vtbScratchB = new Uint8Array(CHUNK_VOL);
-        const vtbScratchPairs = new Uint32Array(CHUNK_VOL);
+        const VTB_PAGE_SIZE = 1024 * 1024;
+        const VTB_MAX_CHUNK = 7 + 4 * 2 + CHUNK_VOL * 5;
+        const vtbSortedPairs = new Uint32Array(CHUNK_VOL);
+        let activeVTBSave = null, vtbLoading = false, vtbSnapshotChunks = null;
+        const vtbTaskQueue = [], vtbTaskChannel = new MessageChannel();
+        vtbTaskChannel.port1.onmessage = () => vtbTaskQueue.shift()();
+        function yieldVTB() {
+            if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
+            return new Promise(resolve => {
+                vtbTaskQueue.push(resolve);
+                vtbTaskChannel.port2.postMessage(0);
+            });
+        }
 
-        async function compressBytes(uint8Data) {
+        function vtbMessage(text) {
+            sessionStatus.textContent = text;
+            setVRStatus(text);
+        }
+
+        function vtbMask(chunk) {
+            let mask = 0;
+            for (let m = 0; m < 4; m++) if (chunk.layers[m]?.count) mask |= 1 << m;
+            return mask;
+        }
+
+        function encodeVTBChunk(chunk, bytes, view, p) {
+            const mask = vtbMask(chunk);
+            view.setInt16(p, chunk.cx, true);
+            view.setInt16(p+2, chunk.cy, true);
+            view.setInt16(p+4, chunk.cz, true);
+            bytes[p+6] = mask;
+            p += 7;
+            for (let m = 0; m < 4; m++) {
+                if (!(mask & (1 << m))) continue;
+                const layer = chunk.layers[m], count = layer.count;
+                const locals = layer.indexToLocal, colors = layer.colors;
+                view.setUint16(p, count, true);
+                p += 2;
+                // Loaded layers are in file order. Only edited layers need sorting.
+                const pairs = layer.reverse ? vtbSortedPairs.subarray(0, count) : null;
+                if (pairs) {
+                    for (let i = 0; i < count; i++) pairs[i] = (locals[i] << 16) | i;
+                    pairs.sort();
+                }
+                let previous = -1;
+                for (let i = 0; i < count; i++) {
+                    const local = pairs ? pairs[i] >>> 16 : locals[i];
+                    const delta = local - previous - 1;
+                    previous = local;
+                    if (delta < 128) bytes[p++] = delta;
+                    else { bytes[p++] = 128 | (delta & 127); bytes[p++] = delta >>> 7; }
+                }
+                for (let i = 0; i < count; i++) {
+                    const slot = pairs ? pairs[i] & 65535 : i, color = slot * 3;
+                    bytes[p+i] = colors[color];
+                    bytes[p+count+i] = colors[color+1];
+                    bytes[p+2*count+i] = colors[color+2];
+                }
+                p += 3 * count;
+            }
+            return p;
+        }
+
+        // Freeze only a chunk that actually changes while its save is in progress.
+        // The central voxel writer calls this before touching positions or colors.
+        function preserveVTBChunk(chunk) {
+            if (vtbSnapshotChunks.get(chunk) !== null) return;
+            let capacity = 7;
+            for (const layer of chunk.layers) if (layer?.count) capacity += 2 + layer.count * 5;
+            const bytes = new Uint8Array(capacity);
+            const length = encodeVTBChunk(chunk, bytes, new DataView(bytes.buffer), 0);
+            vtbSnapshotChunks.set(chunk, bytes.subarray(0, length));
+        }
+
+        function captureVTB(meta) {
+            const pending = new Map();
+            for (const chunk of chunks.values()) {
+                if (!vtbMask(chunk)) continue;
+                if (Math.min(chunk.cx,chunk.cy,chunk.cz) < -32768 || Math.max(chunk.cx,chunk.cy,chunk.cz) > 32767)
+                    throw new RangeError('A chunk is outside the VTB1 coordinate range.');
+                pending.set(chunk, null);
+            }
+            const json = new TextEncoder().encode(JSON.stringify(meta));
+            const prefix = new Uint8Array(8 + json.length), view = new DataView(prefix.buffer);
+            view.setUint32(0, json.length, true);
+            prefix.set(json, 4);
+            view.setUint32(4 + json.length, pending.size, true);
+            vtbSnapshotChunks = pending;
+            return {pending, prefix, count: pending.size};
+        }
+
+        function vtbBody(snapshot, finalPass, progress) {
+            const entries = snapshot.pending.keys();
+            let bytesWritten = 0, processed = 0, prefix = snapshot.prefix, nextYield = performance.now() + 10;
+            const raw = new ReadableStream({
+                async pull(controller) {
+                    if (performance.now() >= nextYield) {
+                        await yieldVTB();
+                        nextYield = performance.now() + 10;
+                    }
+                    let data;
+                    if (prefix) { data = prefix; prefix = null; }
+                    else {
+                        if (processed === snapshot.count) { controller.close(); return; }
+                        const page = new Uint8Array(VTB_PAGE_SIZE), view = new DataView(page.buffer);
+                        let used = 0;
+                        while (processed < snapshot.count && page.length - used >= VTB_MAX_CHUNK) {
+                            const chunk = entries.next().value;
+                            const frozen = snapshot.pending.get(chunk);
+                            if (frozen) { page.set(frozen, used); used += frozen.length; }
+                            else used = encodeVTBChunk(chunk, page, view, used);
+                            if (finalPass) snapshot.pending.delete(chunk);
+                            processed++;
+                        }
+                        data = page.subarray(0, used);
+                        progress(processed, snapshot.count);
+                    }
+                    bytesWritten += data.byteLength;
+                    if (bytesWritten > 0xffffffff) throw new RangeError('The VTB1 payload exceeds its 4 GiB length field.');
+                    controller.enqueue(data);
+                }
+            });
+            let compressor;
+            try { compressor = new CompressionStream('deflate-raw'); } catch { /* VTB1 also supports raw payloads. */ }
+            return {
+                stream: compressor ? raw.pipeThrough(compressor) : raw,
+                header() {
+                    const header = Uint8Array.of(0x56,0x54,0x42,0x31,compressor ? 1 : 0,0,0,0,0);
+                    new DataView(header.buffer).setUint32(5, bytesWritten, true);
+                    return header;
+                }
+            };
+        }
+
+        async function eachVTBBlock(stream, accept) {
+            const reader = stream.getReader();
             try {
-                const stream = new ReadableStream({start(controller) { controller.enqueue(uint8Data); controller.close(); }}).pipeThrough(new CompressionStream('deflate-raw'));
-                return {compressed:true, data:new Uint8Array(await new Response(stream).arrayBuffer())};
-            } catch {
-                return {compressed:false, data:uint8Data};
+                let group = [], length = 0;
+                for (;;) {
+                    const {value, done} = await reader.read();
+                    if (value) { group.push(value); length += value.byteLength; }
+                    if (length && (length >= VTB_PAGE_SIZE || done)) {
+                        await accept(new Blob(group));
+                        group = [];
+                        length = 0;
+                    }
+                    if (done) break;
+                }
+            } catch (error) {
+                await reader.cancel(error).catch(() => {});
+                throw error;
+            } finally {
+                reader.releaseLock();
             }
         }
-        async function decompressBytes(uint8Data) {
-            const stream = new ReadableStream({start(controller) { controller.enqueue(uint8Data); controller.close(); }}).pipeThrough(new DecompressionStream('deflate-raw'));
-            return new Uint8Array(await new Response(stream).arrayBuffer());
+
+        async function collectVTBBlob(stream) {
+            const blocks = [];
+            await eachVTBBlock(stream, block => blocks.push(block));
+            return new Blob(blocks, {type:'application/octet-stream'});
         }
 
-        async function saveToVTB(customName = null) {
-            if (formJob) await formJob.finished;
-            if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
-            if (softStroke?.phase==='drag') releaseSoftPull();
-            if (softStroke) await softStroke.finished;
-            const saveBtn = document.getElementById('save-button-overlay');
-            const origText = saveBtn ? saveBtn.innerText : 'Save .VTB';
-            if (saveBtn) saveBtn.innerText = 'Saving...';
-
+        // File System Access writes are staged until close. Patch the VTB1 length
+        // after compression, so neither the raw model nor the output needs a big JS buffer.
+        async function writeVTBFile(handle, snapshot, progress) {
+            const writable = await handle.createWritable();
             try {
+                await writable.write(new Uint8Array(9));
+                const body = vtbBody(snapshot, false, progress);
+                await eachVTBBlock(body.stream, block => writable.write(block));
+                vtbMessage('Finishing the .VTB file…');
+                await writable.write({type:'write', position:0, data:body.header()});
+                await writable.close();
+            } catch (error) {
+                await writable.abort().catch(() => {});
+                throw error;
+            }
+        }
+
+        async function makeVTBBlob(snapshot, progress) {
+            const body = vtbBody(snapshot, true, progress);
+            const payload = await collectVTBBlob(body.stream);
+            return new Blob([body.header(), payload], {type:'application/octet-stream'});
+        }
+
+        function downloadVTB(file, name) {
+            const url = URL.createObjectURL(file);
+            const link = document.createElement('a');
+            try {
+                link.href = url;
+                link.download = name;
+                document.body.appendChild(link);
+                link.click();
+            } finally {
+                if (link.parentNode) link.parentNode.removeChild(link);
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            }
+        }
+
+        function saveToVTB(customName = null) {
+            if (activeVTBSave) return activeVTBSave;
+            if (vtbLoading) { vtbMessage('Finish opening the project before saving.'); return Promise.resolve(false); }
+            activeVTBSave = saveVTBProject(customName).finally(() => { activeVTBSave = null; });
+            return activeVTBSave;
+        }
+
+        function vtbMetadata() {
+            return {
+                v: 1,
+                surfaceDetail: renderMode === 'standard' ? 'full' : 'auto',
+                wp: [worldGroup.position.x, worldGroup.position.y, worldGroup.position.z],
+                wq: [worldGroup.quaternion.x, worldGroup.quaternion.y, worldGroup.quaternion.z, worldGroup.quaternion.w],
+                ws: [worldGroup.scale.x, worldGroup.scale.y, worldGroup.scale.z],
+                ms: [activeMatSlot, activeColorSubSlot, joyLTarget, joyRTarget],
+                jc: {
+                    mode: joystickModes.slice(),
+                    hsl: colorControl.map(c => [c.h, c.s, c.l]),
+                    locks: colorControl.map(c => [c.hueLock, c.lightLock])
+                },
+                mt: [matTypes[0], matTypes[1]],
+                cm: [colorModes[0], colorModes[1]],
+                sc: [
+                    [slotColors[0][0].getHex(), slotColors[0][1].getHex()],
+                    [slotColors[1][0].getHex(), slotColors[1][1].getHex()]
+                ],
+                fr: [fractalTypes.slice(), fractalScales.slice(), fractalIters.slice(), fractalStyles.slice()],
+                wd: [woodTypes.slice(), woodScales.slice(), woodTurbs.slice(), woodAxes.slice()],
+                st: [stoneTypes.slice(), stoneScales.slice(), stoneDetails.slice(), stoneStyles.slice()],
+                sym: [isVerticalLock, clearInterior, mirrorX, mirrorY, mirrorZ, polarSymmetry, drawFromCenter, renderMode, exportMode],
+                gc: [gridCopyX, gridCopyXSpace, gridCopyXCopies, gridCopyY, gridCopyYSpace, gridCopyYCopies, gridCopyZ, gridCopyZSpace, gridCopyZCopies],
+                tl: {
+                    activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
+                    softSculpt: softSettings, relax: relaxSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
+                    bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
+                    sphereMode, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
+                    torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
+                    triangleType, triangleMode, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
+                    icosahedronMode, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
+                    paintMode, paintAction, paintStrength, planeOutline, planeOutlineThick, planeFill, planeGrid, planeGridThick, planeDivU, planeDivV, planeThick,
+                    lineMode, lineType, lineDrawMode, lineSheetType, lineColorMode, arcBulge, arcControlMode, arcTilt
+                }
+            };
+        }
+
+        async function saveVTBProject(customName) {
+            const button = document.getElementById('save-button-overlay');
+            const label = button?.innerText || 'Save .VTB';
+            const inVR = renderer.xr.isPresenting, location = vrSaveLocation, folder = vrDirectoryHandle;
+            const base = typeof customName === 'string' && customName.trim() ? customName.trim() : vrFileName || 'project_1';
+            let fileName = base.replace(/\.vtb$/i, '') + '.vtb';
+            let handle = null, diskIssue = false, snapshot = null;
+            let nextMessage = 0;
+            function progress(done, total) {
+                if (performance.now() < nextMessage) return;
+                nextMessage = performance.now() + 160;
+                const text = 'Encoding .VTB ' + Math.floor(100 * done / total) + '%';
+                if (button) button.innerText = text;
+                vtbMessage(text);
+            }
+            if (button) { button.disabled = true; button.innerText = 'Saving…'; }
+            try {
+                vtbMessage('Preparing .VTB…');
+                // Chrome requires the picker to run directly from the user's click.
+                if (!inVR && window.showSaveFilePicker) {
+                    try {
+                        handle = await window.showSaveFilePicker({suggestedName:fileName, types:[{
+                            description:'VoxTrotBravo Scene (.vtb)', accept:{'application/octet-stream':['.vtb']}
+                        }]});
+                        fileName = handle.name || fileName;
+                    } catch (err) {
+                        if (err.name === 'AbortError') { vtbMessage('Save cancelled.'); return false; }
+                        diskIssue = true;
+                    }
+                } else if (inVR && location === 'folder') {
+                    try {
+                        if (folder) handle = await folder.getFileHandle(fileName, {create:true});
+                        diskIssue = !handle;
+                    } catch { diskIssue = true; }
+                }
+
+                if (formJob) await formJob.finished;
+                if (relaxStroke) { endRelaxStroke(true); await relaxInput.finished; }
+                if (softStroke?.phase === 'drag') releaseSoftPull();
+                if (softStroke) await softStroke.finished;
                 if (hasSelection) applySelection();
                 flushDirtyChunks();
+                snapshot = captureVTB(vtbMetadata());
 
-                // 1. Collect complete lossless application & environment state
-                const meta = {
-                    v: 1,
-                    surfaceDetail: renderMode === 'standard' ? 'full' : 'auto',
-                    wp: [worldGroup.position.x, worldGroup.position.y, worldGroup.position.z],
-                    wq: [worldGroup.quaternion.x, worldGroup.quaternion.y, worldGroup.quaternion.z, worldGroup.quaternion.w],
-                    ws: [worldGroup.scale.x, worldGroup.scale.y, worldGroup.scale.z],
-                    ms: [activeMatSlot, activeColorSubSlot, joyLTarget, joyRTarget],
-                    jc: {
-                        mode: joystickModes.slice(),
-                        hsl: colorControl.map(c => [c.h, c.s, c.l]),
-                        locks: colorControl.map(c => [c.hueLock, c.lightLock])
-                    },
-                    mt: [matTypes[0], matTypes[1]],
-                    cm: [colorModes[0], colorModes[1]],
-                    sc: [
-                        [slotColors[0][0].getHex(), slotColors[0][1].getHex()],
-                        [slotColors[1][0].getHex(), slotColors[1][1].getHex()]
-                    ],
-                    fr: [fractalTypes.slice(), fractalScales.slice(), fractalIters.slice(), fractalStyles.slice()],
-                    wd: [woodTypes.slice(), woodScales.slice(), woodTurbs.slice(), woodAxes.slice()],
-                    st: [stoneTypes.slice(), stoneScales.slice(), stoneDetails.slice(), stoneStyles.slice()],
-                    sym: [isVerticalLock, clearInterior, mirrorX, mirrorY, mirrorZ, polarSymmetry, drawFromCenter, renderMode, exportMode],
-                    gc: [gridCopyX, gridCopyXSpace, gridCopyXCopies, gridCopyY, gridCopyYSpace, gridCopyYCopies, gridCopyZ, gridCopyZSpace, gridCopyZCopies],
-                    tl: {
-                        activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
-                        softSculpt: softSettings, relax: relaxSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
-                        bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
-                        sphereMode, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
-                        torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
-                        triangleType, triangleMode, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
-                        icosahedronMode, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
-                        paintMode, paintAction, paintStrength, planeOutline, planeOutlineThick, planeFill, planeGrid, planeGridThick, planeDivU, planeDivV, planeThick,
-                        lineMode, lineType, lineDrawMode, lineSheetType, lineColorMode, arcBulge, arcControlMode, arcTilt
-                    }
-                };
-
-                const metaBytes = new TextEncoder().encode(JSON.stringify(meta));
-                const activeChunks = [];
-                let countedVoxels = 0;
-
-                for (const [, chunk] of chunks) {
-                    let mask = 0;
-                    for (let m = 0; m < 4; m++) {
-                        if (chunk.layers[m] && chunk.layers[m].count > 0) {
-                            mask |= (1 << m);
-                            countedVoxels += chunk.layers[m].count;
-                        }
-                    }
-                    if (mask !== 0) activeChunks.push({ chunk, mask });
-                }
-
-                // 2. Allocate single contiguous buffer for worst-case uncompressed payload
-                const maxPayloadSize = 4 + metaBytes.length + 4 + (activeChunks.length * 15) + (countedVoxels * 5);
-                const rawBuf = new Uint8Array(maxPayloadSize);
-                const rawView = new DataView(rawBuf.buffer);
-                let ptr = 0;
-
-                rawView.setUint32(ptr, metaBytes.length, true); ptr += 4;
-                rawBuf.set(metaBytes, ptr); ptr += metaBytes.length;
-                rawView.setUint32(ptr, activeChunks.length, true); ptr += 4;
-
-                // 3. Encode each chunk using VarInt spatial delta indices + planar RGB channels
-                for (let cIdx = 0; cIdx < activeChunks.length; cIdx++) {
-                    const { chunk, mask } = activeChunks[cIdx];
-                    rawView.setInt16(ptr, chunk.cx, true); ptr += 2;
-                    rawView.setInt16(ptr, chunk.cy, true); ptr += 2;
-                    rawView.setInt16(ptr, chunk.cz, true); ptr += 2;
-                    rawBuf[ptr++] = mask;
-
-                    for (let m = 0; m < 4; m++) {
-                        if ((mask & (1 << m)) === 0) continue;
-                        const layer = chunk.layers[m];
-                        const count = layer.count;
-                        rawView.setUint16(ptr, count, true); ptr += 2;
-
-                        const cArr = layer.colors;
-                        let prevLocalIdx = -1;
-                        let vIdx = 0;
-
-                        if (layer.reverse) {
-                            // Structural edits can change slot order. Restore spatial order for VTB.
-                            const iToL = layer.indexToLocal;
-                            for (let i = 0; i < count; i++) {
-                                vtbScratchPairs[i] = (iToL[i] << 16) | i;
-                            }
-                            const subPairs = vtbScratchPairs.subarray(0, count);
-                            subPairs.sort();
-                        }
-                        for (let i = 0; i < count; i++) {
-                            const packed = layer.reverse ? vtbScratchPairs[i] : (layer.indexToLocal[i] << 16) | i;
-                            const localIdx = packed >>> 16;
-                            const instIdx = packed & 0xFFFF;
-                            const d = localIdx - prevLocalIdx - 1;
-                            prevLocalIdx = localIdx;
-
-                            if (d < 128) {
-                                rawBuf[ptr++] = d;
-                            } else {
-                                rawBuf[ptr++] = (d & 0x7F) | 0x80;
-                                rawBuf[ptr++] = d >>> 7;
-                            }
-
-                            const colOffset = instIdx * 3;
-                            vtbScratchR[vIdx] = cArr[colOffset];
-                            vtbScratchG[vIdx] = cArr[colOffset + 1];
-                            vtbScratchB[vIdx] = cArr[colOffset + 2];
-                            vIdx++;
-                        }
-                        rawBuf.set(vtbScratchR.subarray(0, count), ptr); ptr += count;
-                        rawBuf.set(vtbScratchG.subarray(0, count), ptr); ptr += count;
-                        rawBuf.set(vtbScratchB.subarray(0, count), ptr); ptr += count;
+                let file = null, onDisk = false, downloadRequested = false;
+                if (handle) {
+                    try {
+                        await writeVTBFile(handle, snapshot, progress);
+                        onDisk = true;
+                    } catch (err) {
+                        diskIssue = true;
+                        console.warn('VTB file write failed; preparing a download.', err);
                     }
                 }
-
-                const uncompressedSlice = rawBuf.subarray(0, ptr);
-                const { compressed, data: payloadBytes } = await compressBytes(uncompressedSlice);
-
-                // 4. Build final 9-byte VTB1 header + compressed payload
-                const finalFile = new Uint8Array(9 + payloadBytes.length);
-                const finalView = new DataView(finalFile.buffer);
-                finalFile[0] = 0x56; // 'V'
-                finalFile[1] = 0x54; // 'T'
-                finalFile[2] = 0x42; // 'B'
-                finalFile[3] = 0x31; // '1'
-                finalFile[4] = compressed ? 1 : 0;
-                finalView.setUint32(5, ptr, true);
-                finalFile.set(payloadBytes, 9);
-
-                const cleanBase = (typeof customName === 'string' && customName.trim()) ? customName.trim().replace(/\.vtb$/i, '') : (vrFileName || 'project_1');
-                vrFileName = cleanBase;
-                const fileName = `${cleanBase}.vtb`;
-                const inVR = renderer.xr.isPresenting;
-
-                // Always store in VR IndexedDB so it is immediately available in the In-VR Load Browser
-                await saveVTBToIDB(fileName, finalFile);
-
-                if (inVR) {
-                    let savedToFolder = false;
-                    if (vrSaveLocation === 'folder' && vrDirectoryHandle) {
-                        try {
-                            const fileHandle = await vrDirectoryHandle.getFileHandle(fileName, { create: true });
-                            const writable = await fileHandle.createWritable();
-                            await writable.write(finalFile);
-                            await writable.close();
-                            savedToFolder = true;
-                        } catch (err) {
-                            console.warn('Folder write fallback:', err);
-                        }
-                    }
-                    if (vrSaveLocation === 'both' || (vrSaveLocation === 'folder' && !savedToFolder)) {
-                        const blob = new Blob([finalFile], { type: 'application/octet-stream' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = fileName;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        setTimeout(() => URL.revokeObjectURL(url), 10000);
-                    }
-                    await refreshVRFileList();
-                    setVRStatus(`Saved: ${fileName}`);
-                } else {
-                    let savedViaPicker = false;
-                    if (window.showSaveFilePicker) {
-                        try {
-                            const fileHandle = await window.showSaveFilePicker({
-                                suggestedName: fileName,
-                                types: [{ description: 'VoxTrotBravo Scene (.vtb)', accept: { 'application/octet-stream': ['.vtb'] } }]
-                            });
-                            if (fileHandle.name) {
-                                vrFileName = fileHandle.name.replace(/\.vtb$/i, '');
-                                await saveVTBToIDB(fileHandle.name, finalFile);
-                            }
-                            const writable = await fileHandle.createWritable();
-                            await writable.write(finalFile);
-                            await writable.close();
-                            savedViaPicker = true;
-                        } catch (err) {
-                            if (err && err.name === 'AbortError') {
-                                if (saveBtn) saveBtn.innerText = origText;
-                                return;
-                            }
-                        }
-                    }
-
-                    if (!savedViaPicker) {
-                        const blob = new Blob([finalFile], { type: 'application/octet-stream' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = fileName;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        setTimeout(() => URL.revokeObjectURL(url), 10000);
-                    }
-                    await refreshVRFileList();
-                    setVRStatus(`Saved: ${vrFileName}.vtb`);
+                if (!onDisk) file = await makeVTBBlob(snapshot, progress);
+                vtbSnapshotChunks = null;
+                snapshot.pending.clear();
+                const locationLabel = inVR ? 'Folder' : 'File';
+                let downloadIssue = false;
+                if (!onDisk && (!inVR || location !== 'idb')) {
+                    try { downloadVTB(file, fileName); downloadRequested = true; }
+                    catch (err) { downloadIssue = true; console.warn('VTB download failed.', err); }
                 }
+
+                vtbMessage(onDisk ? 'File saved. Writing VR copy…' : 'Writing VR copy…');
+                let inStorage = false, storageIssue = '';
+                try {
+                    // A selected file is already committed. Make the VR backup independent
+                    // of that file so it still works if the user moves or deletes it.
+                    if (!file) file = await collectVTBBlob((await handle.getFile()).stream());
+                    await saveVTBToIDB(fileName, file);
+                    inStorage = true;
+                } catch (err) {
+                    storageIssue = err.name === 'QuotaExceededError' ? 'VR storage full' : 'VR copy failed';
+                    console.warn('VTB browser storage failed.', err);
+                }
+                const outcomes = [];
+                if (onDisk) outcomes.push(locationLabel + ' saved');
+                else if (diskIssue) outcomes.push(locationLabel + ' write failed');
+                if (downloadRequested) outcomes.push('Download requested');
+                if (downloadIssue) outcomes.push('Download failed');
+                outcomes.push(inStorage ? 'VR copy saved' : storageIssue);
+                const delivered = onDisk || downloadRequested || inStorage;
+                if (delivered) vrFileName = fileName.replace(/\.vtb$/i, '');
+                if (!delivered && inVR && location === 'idb') outcomes.push('Try VR+DL or a linked folder');
+                vtbMessage(outcomes.join(' · ') + ' — ' + fileName);
+                if (inStorage || onDisk) await refreshVRFileList();
+                return delivered;
             } catch (err) {
                 console.error('Failed to save .VTB file:', err);
-                setVRStatus('Save Error!');
+                vtbMessage('Save failed — ' + (err.message || err.name || 'File error'));
+                return false;
             } finally {
-                if (saveBtn) saveBtn.innerText = origText;
+                vtbSnapshotChunks = null;
+                snapshot?.pending.clear();
+                if (button) { button.disabled = false; button.innerText = label; }
             }
         }
 
-        // Walk the binary boundaries before replacing the open model.
-        function validateChunkRecords(bytes, view, offset) {
-            const chunksInFile = view.getUint32(offset, true);
-            offset += 4;
-            for (let c = 0; c < chunksInFile; c++) {
-                if (offset + 7 > bytes.length) throw new Error('Incomplete chunk header.');
-                const mask = bytes[offset + 6];
-                offset += 7;
-                if (mask > 15) throw new Error('Invalid material mask.');
-                for (let material = 0; material < 4; material++) {
-                    if (!(mask & (1 << material))) continue;
-                    const count = view.getUint16(offset, true);
-                    offset += 2;
-                    if (count > CHUNK_VOL || offset + count * 4 > bytes.length)
-                        throw new Error('Incomplete voxel layer.');
-                    let index = -1;
-                    for (let i = 0; i < count; i++) {
-                        let delta = bytes[offset++];
-                        if (delta & 128) delta = (delta & 127) + 128 * bytes[offset++];
-                        index += 1 + delta;
+        // Keep a window large enough for one complete VTB1 chunk, even when a
+        // DEFLATE block or a file read ends halfway through its indices or colors.
+        class VTBInput {
+            constructor(stream, length) {
+                this.reader = stream.getReader();
+                this.length = length;
+                this.buffer = new Uint8Array(512 * 1024);
+                this.view = new DataView(this.buffer.buffer);
+                this.start = 0;
+                this.end = 0;
+                this.position = 0;
+                this.received = 0;
+                this.tail = null;
+            }
+            advance(n) { this.start += n; this.position += n; }
+            async ensure(n) {
+                if (n > this.length - this.position) throw new Error('Incomplete .VTB payload.');
+                if (this.end - this.start >= n) return;
+                const available = this.end - this.start;
+                if (n > this.buffer.length) {
+                    const larger = new Uint8Array(n);
+                    larger.set(this.buffer.subarray(this.start, this.end));
+                    this.buffer = larger;
+                    this.view = new DataView(larger.buffer);
+                } else this.buffer.copyWithin(0, this.start, this.end);
+                this.start = 0;
+                this.end = available;
+                const target = Math.min(this.length - this.position, this.buffer.length);
+                while (this.end < target) {
+                    if (!this.tail?.length) {
+                        const {done, value} = await this.reader.read();
+                        if (done) throw new Error('Incomplete .VTB payload.');
+                        this.tail = value;
+                        this.received += value.length;
+                        if (this.received > this.length) throw new Error('Unexpected .VTB length.');
                     }
-                    offset += count * 3;
-                    if (index >= CHUNK_VOL || offset > bytes.length)
-                        throw new Error('Invalid voxel layer.');
+                    const take = Math.min(this.tail.length, target - this.end);
+                    this.buffer.set(this.tail.subarray(0, take), this.end);
+                    this.end += take;
+                    this.tail = this.tail.subarray(take);
                 }
             }
-            if (offset !== bytes.length) throw new Error('Unexpected .VTB length.');
+            async finish() {
+                if (this.position !== this.length) throw new Error('Unexpected .VTB length.');
+                // Reading EOF also lets the inflater report a truncated final block.
+                while (true) {
+                    const {done, value} = await this.reader.read();
+                    if (done) return;
+                    if (value.length) throw new Error('Unexpected .VTB length.');
+                }
+            }
         }
 
-        async function loadFromVTB(arrayBuffer) {
+        async function readVTBProject(source) {
+            // File/Blob for disk or current VR saves, ArrayBuffer for older VR saves.
+            const file = source instanceof Blob ? source : new Blob([source]);
+            const header = new Uint8Array(await file.slice(0, 9).arrayBuffer());
+            if (header.length !== 9 || header[4] > 1 || header[0] !== 0x56 || header[1] !== 0x54 ||
+                header[2] !== 0x42 || header[3] !== 0x31) throw new Error('Invalid .VTB file header.');
+            const length = new DataView(header.buffer).getUint32(5, true);
+            if (!header[4] && file.size !== 9 + length) throw new Error('Unexpected .VTB length.');
+            let stream = file.slice(9).stream();
+            if (header[4]) stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
+            const input = new VTBInput(stream, length);
+            try {
+                await input.ensure(4);
+                const metaLength = input.view.getUint32(input.start, true);
+                input.advance(4);
+                // Decode metadata incrementally too, without trusting a file-supplied allocation size.
+                if (metaLength > length - 8) throw new Error('Incomplete .VTB metadata.');
+                const decoder = new TextDecoder(), pieces = [];
+                for (let left = metaLength; left > 0;) {
+                    const take = Math.min(left, 64 * 1024);
+                    await input.ensure(take);
+                    pieces.push(decoder.decode(input.buffer.subarray(input.start, input.start+take), {stream:true}));
+                    input.advance(take);
+                    left -= take;
+                }
+                pieces.push(decoder.decode());
+                const meta = JSON.parse(pieces.join(''));
+                if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('Invalid .VTB settings.');
+                await input.ensure(4);
+                const count = input.view.getUint32(input.start, true);
+                input.advance(4);
+                const loaded = new Map();
+                let voxelCount = 0, nextYield = performance.now() + 14;
+                for (let c = 0; c < count; c++) {
+                    const window = Math.min(VTB_MAX_CHUNK, length - input.position);
+                    if (window < 7) throw new Error('Incomplete chunk header.');
+                    if (input.end - input.start < window) await input.ensure(window);
+                    const view = input.view, bytes = input.buffer;
+                    let p = input.start;
+                    const cx = view.getInt16(p, true), cy = view.getInt16(p+2, true), cz = view.getInt16(p+4, true);
+                    const mask = bytes[p+6], key = chunkKey(cx, cy, cz);
+                    if (mask > 15 || loaded.has(key)) throw new Error('Invalid .VTB chunk.');
+                    p += 7;
+                    const layers = new Array(4).fill(null);
+                    let chunkVoxels = 0;
+                    for (let m = 0; m < 4; m++) {
+                        if (!(mask & (1 << m))) continue;
+                        if (p + 2 > input.end) throw new Error('Incomplete voxel layer.');
+                        const n = view.getUint16(p, true); p += 2;
+                        chunkVoxels += n;
+                        if (chunkVoxels > CHUNK_VOL || p + n * 4 > input.end) throw new Error('Invalid voxel layer.');
+                        const layer = new ChunkLayer(cx, cy, cz, m, n);
+                        layers[m] = layer;
+                        let local = -1;
+                        for (let i = 0; i < n; i++) {
+                            let delta = bytes[p++];
+                            if (delta & 128) delta = (delta & 127) + (bytes[p++] << 7);
+                            local += 1 + delta;
+                            layer.indexToLocal[i] = local;
+                        }
+                        if (local >= CHUNK_VOL || p + 3*n > input.end) throw new Error('Invalid voxel layer.');
+                        for (let i = 0; i < n; i++) {
+                            const j = i*3;
+                            layer.colors[j] = bytes[p+i];
+                            layer.colors[j+1] = bytes[p+n+i];
+                            layer.colors[j+2] = bytes[p+2*n+i];
+                        }
+                        p += n*3;
+                        layer.count = n;
+                    }
+                    loaded.set(key, {cx,cy,cz,layers});
+                    voxelCount += chunkVoxels;
+                    input.advance(p - input.start);
+                    if ((c & 63) === 0 && performance.now() >= nextYield) {
+                        await yieldVTB();
+                        nextYield = performance.now() + 14;
+                    }
+                }
+                await input.finish();
+                return {meta, loaded, voxelCount};
+            } catch (err) {
+                await input.reader.cancel(err).catch(() => {});
+                throw err;
+            } finally { input.reader.releaseLock(); }
+        }
+
+        async function loadFromVTB(source) {
+            if (activeVTBSave) await activeVTBSave;
+            if (vtbLoading) return false;
+            vtbLoading = true;
             const loadBtn = document.getElementById('load-button-overlay');
             const origText = loadBtn ? loadBtn.innerText : 'Load .VTB';
             if (loadBtn) loadBtn.innerText = 'Loading...';
 
             try {
-                const fileBytes = new Uint8Array(arrayBuffer);
-                if (fileBytes.length < 9 || fileBytes[4] > 1 || fileBytes[0] !== 0x56 || fileBytes[1] !== 0x54 || fileBytes[2] !== 0x42 || fileBytes[3] !== 0x31) {
-                    throw new Error('Invalid .VTB file header.');
-                }
-
-                const isCompressed = fileBytes[4] === 1;
-                const headView = new DataView(fileBytes.buffer, fileBytes.byteOffset, fileBytes.byteLength);
-                const uncompressedLength = headView.getUint32(5, true);
-                const rawSlice = fileBytes.subarray(9);
-                const payload = isCompressed ? await decompressBytes(rawSlice) : rawSlice;
-                if (payload.length !== uncompressedLength) throw new Error('Incomplete .VTB payload.');
-                const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-
-                let ptr = 0;
-                const metaLen = view.getUint32(ptr, true); ptr += 4;
-                const metaJson = new TextDecoder().decode(payload.subarray(ptr, ptr + metaLen)); ptr += metaLen;
-                const meta = JSON.parse(metaJson);
-
-                validateChunkRecords(payload, view, ptr);
+                const {meta, loaded, voxelCount} = await readVTBProject(source);
                 if (formJob) await formJob.finished;
                 if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
                 if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -5171,56 +5433,15 @@ if (cy >= 60 && cy <= 90) {
                     if (t.arcTilt !== undefined) arcTilt = t.arcTilt;
                 }
 
-                // 3. Restore the original voxel coordinates and colors into the editable arrays.
-                const chunkCount = view.getUint32(ptr, true); ptr += 4;
-                for (let c = 0; c < chunkCount; c++) {
-                    const cx = view.getInt16(ptr, true); ptr += 2;
-                    const cy = view.getInt16(ptr, true); ptr += 2;
-                    const cz = view.getInt16(ptr, true); ptr += 2;
-                    const mask = payload[ptr++];
-
-                    const k = (cx + 65536) + (cy + 65536) * 131072 + (cz + 65536) * 17179869184;
-                    const chunk = new Chunk(cx, cy, cz);
-                    chunks.set(k, chunk);
-
-
-
-                    for (let m = 0; m < 4; m++) {
-                        if ((mask & (1 << m)) === 0) continue;
-                        const count = view.getUint16(ptr, true); ptr += 2;
-
-                        const capacity = Math.max(1, count);
-                        const layer = new ChunkLayer(cx, cy, cz, m, capacity);
-                        chunk.layers[m] = layer;
-
-                        const iToL = layer.indexToLocal;
-                        const cArr = layer.colors;
-                        let prevLocalIdx = -1;
-                        for (let i = 0; i < count; i++) {
-                            let d = payload[ptr++];
-                            if (d & 0x80) d = (d & 0x7F) | (payload[ptr++] << 7);
-                            const localIdx = prevLocalIdx + d + 1;
-                            prevLocalIdx = localIdx;
-
-                            iToL[i] = localIdx;
-                        }
-
-                        const rOffset = ptr;
-                        const gOffset = ptr + count;
-                        const bOffset = ptr + count * 2;
-                        for (let i = 0; i < count; i++) {
-                            const cIdx = i * 3;
-                            cArr[cIdx]     = payload[rOffset + i];
-                            cArr[cIdx + 1] = payload[gOffset + i];
-                            cArr[cIdx + 2] = payload[bOffset + i];
-                        }
-                        ptr += count * 3;
-
-                        layer.count = count;
-                        totalActiveVoxels += count;
-                    }
+                // Publish only after every chunk and the end of the input have been checked.
+                for (const [key, record] of loaded) {
+                    const chunk = new Chunk(record.cx, record.cy, record.cz);
+                    chunk.layers = record.layers;
+                    chunks.set(key, chunk);
                     dirtyChunks.add(chunk);
                 }
+                loaded.clear();
+                totalActiveVoxels = voxelCount;
 
                 rebuildTorusPreviewGeo();
                 updatePolarArrays();
@@ -5240,8 +5461,24 @@ if (cy >= 60 && cy <= 90) {
                 console.error(message, err);
                 return false;
             } finally {
+                vtbLoading = false;
                 if (loadBtn) loadBtn.innerText = origText;
             }
+        }
+
+        async function openVTBFile(file) {
+            if (!await loadFromVTB(file)) return false;
+            vrFileName = file.name.replace(/\.vtb$/i, '');
+            vtbLoading = true;
+            try {
+                const copy = await collectVTBBlob(file.stream());
+                await saveVTBToIDB(file.name, copy);
+                await refreshVRFileList();
+            } catch (err) {
+                vtbMessage('Opened ' + file.name + ' · VR copy failed');
+                console.warn('VR storage after opening:', err);
+            } finally { vtbLoading = false; }
+            return true;
         }
 
         async function triggerLoadVTB() {
@@ -5261,11 +5498,7 @@ if (cy >= 60 && cy <= 90) {
                         multiple: false
                     });
                     const file = await fileHandle.getFile();
-                    const buf = await file.arrayBuffer();
-                    if (!await loadFromVTB(buf)) return;
-                    vrFileName = file.name.replace(/\.vtb$/i, '');
-                    await saveVTBToIDB(file.name, new Uint8Array(buf));
-                    await refreshVRFileList();
+                    await openVTBFile(file);
                     return;
                 } catch (err) {
                     if (err && err.name === 'AbortError') return;
@@ -5788,6 +6021,7 @@ if (cy >= 60 && cy <= 90) {
             let i = entry & 65535;
             const oldState = entry < 0 ? 0 : ((oldMat + 1) << 24) | readRGB(chunk.layers[oldMat].colors, i * 3);
             if (state === oldState) return;
+            if (vtbSnapshotChunks) preserveVTBChunk(chunk);
             if (currentStrokeChanges) currentStrokeChanges.record(chunk, local, gx, gy, gz, oldState, state);
             if (oldMat !== newMat) {
                 if (oldMat >= 0) chunk.layers[oldMat].removeAt(local, i);
@@ -9881,6 +10115,13 @@ if (cy >= 60 && cy <= 90) {
             });
         }
 
+        const downloadSelect = document.getElementById('download-vr-save');
+        downloadSelect?.addEventListener('change', () => {
+            const name = downloadSelect.value;
+            downloadSelect.value = '';
+            if (name) copyStoredVTB(name);
+        });
+
         const folderBtn = document.getElementById('folder-button-overlay');
         if (folderBtn) {
             folderBtn.addEventListener('click', () => {
@@ -9893,11 +10134,7 @@ if (cy >= 60 && cy <= 90) {
             vtbFileInput.addEventListener('change', async (e) => {
                 const file = e.target.files && e.target.files[0];
                 if (file) {
-                    const buf = await file.arrayBuffer();
-                    if (!await loadFromVTB(buf)) return;
-                    vrFileName = file.name.replace(/\.vtb$/i, '');
-                    await saveVTBToIDB(file.name, new Uint8Array(buf));
-                    await refreshVRFileList();
+                    await openVTBFile(file);
                 }
             });
         }
@@ -9909,11 +10146,7 @@ if (cy >= 60 && cy <= 90) {
             e.preventDefault();
             const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
             if (file && file.name.toLowerCase().endsWith('.vtb')) {
-                const buf = await file.arrayBuffer();
-                if (!await loadFromVTB(buf)) return;
-                vrFileName = file.name.replace(/\.vtb$/i, '');
-                await saveVTBToIDB(file.name, new Uint8Array(buf));
-                await refreshVRFileList();
+                await openVTBFile(file);
             }
         });
 
