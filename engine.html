@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.20
+    VoxTrotBravo v4.21
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.20</title>
+    <title>VoxTrotBravo v4.21</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -58,13 +58,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.20</h2>
+        <h2>VoxTrotBravo v4.21</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.20</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.21</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
@@ -319,12 +319,17 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 page.before[j] = before; page.after[j] = after;
             }
             replay(undo) {
+                const iter=this.replaySteps(undo);
+                while (!iter.next().done) { /* synchronous small history */ }
+            }
+            *replaySteps(undo,job) {
                 const step = undo ? -1 : 1;
                 const stop = undo ? -1 : this.count;
                 for (let i = undo ? this.count - 1 : 0; i !== stop; i += step) {
                     const page = this.pages[i >>> HISTORY_PAGE_SHIFT], j = i & HISTORY_PAGE_MASK, p = j * 3;
                     const state = undo ? page.before[j] : page.after[j];
                     writeVoxelState(page.coords[p], page.coords[p+1], page.coords[p+2], state);
+                    if (job && (++job.replayed & 255)===0) yield;
                 }
             }
         }
@@ -372,6 +377,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let extrudeColorMode = 'palette'; 
         let extrudeAdjoiningFilter = 'all'; 
         let extrudeVolumeMode = 'solid'; // New: 'solid' or 'hollow'
+        const brushLimits = {brush:64, paint:128, sculpt:96};
         const strokeSettings = Object.fromEntries(['brush', 'line', 'paint'].map(id =>
             [id, {size: 1, shape: 'cube', volume: 'shell'}]));
         function lineRadius() {
@@ -802,8 +808,6 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let lastPaintHoldTimeR = 0;
         let lastPaintHoldTimeL = 0;
         const tempBrushWQuat = new THREE.Quaternion();
-        const tempBrushInvCtrlQuat = new THREE.Quaternion();
-        const tempBrushCombinedQuat = new THREE.Quaternion();
         const tempBrushLocalOffset = new THREE.Vector3();
         const strokeCoverage = new Map(); // One word per column of 32 visited Z cells in a touched chunk.
         const tempCursorWQuat = new THREE.Quaternion();
@@ -2020,7 +2024,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         boxPreviewMesh.matrixAutoUpdate = false; boxPreviewMesh.visible = false;
         worldGroup.add(boxPreviewMesh);
 
-        const spherePreviewMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), new THREE.MeshBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.3, wireframe: true }));
+        const spherePreviewMesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 48, 32), new THREE.MeshBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.3, wireframe: true }));
         spherePreviewMesh.matrixAutoUpdate = false; spherePreviewMesh.visible = false;
         worldGroup.add(spherePreviewMesh);
 
@@ -2514,7 +2518,7 @@ function updatePreviews() {
             const isBoxShape = isDropperActive || ((cursorSettings.shape === 'cube' || (cursorSettings.shape === 'ribbon' && activeTool !== 'brush')) && activeTool !== 'sculpt' && activeTool !== 'bouncy') || activeTool === 'box' || activeTool === 'select' || activeTool === 'cylinder' || activeTool === 'torus' || activeTool === 'quadsphere' || activeTool === 'plane' || activeTool === 'triangle' || activeTool === 'icosahedron' || (activeTool === 'paint' && paintMode === 'bucket');
             const isBouncyShape = (activeTool === 'bouncy');
 
-            const widthL = ((effSizeLeft - 1) * 2 + 1) * VOXEL_SIZE;
+            const widthL = (2*effSizeLeft + (activeTool==='sculpt' && !isDropperActive ? 1 : -1)) * VOXEL_SIZE;
             const shapeKeyL = isBouncyShape ? `bouncy_${effSizeLeft}_${bouncyCount}` : ((isRibbonShape ? 'rib_' : (isBoxShape ? 'box_' : 'sph_')) + widthL);
             if (!cursorGeos[shapeKeyL]) {
                 if (isBouncyShape) {
@@ -2528,7 +2532,7 @@ function updatePreviews() {
             }
             const geoL = cursorGeos[shapeKeyL];
             
-            const widthR = ((effSizeRight - 1) * 2 + 1) * VOXEL_SIZE;
+            const widthR = (2*effSizeRight + (activeTool==='sculpt' && !isDropperActive ? 1 : -1)) * VOXEL_SIZE;
             const shapeKeyR = isBouncyShape ? `bouncy_${effSizeRight}_${bouncyCount}` : ((isRibbonShape ? 'rib_' : (isBoxShape ? 'box_' : 'sph_')) + widthR);
             if (!cursorGeos[shapeKeyR]) {
                 if (isBouncyShape) {
@@ -2921,6 +2925,15 @@ function updatePlanePreview(start, end, isPainting) {
         leftMenuMesh.visible = false; leftMenuMesh.position.set(0, 0.15, -0.05); leftMenuMesh.rotation.x = -Math.PI / 4;
         xrLeft.add(leftMenuMesh);
 
+        function drawBrushRadius(y,h,size) {
+            for (const [x,w,text] of [[26,58,'−8'],[89,51,'−'],[145,222,'Radius: '+size],[372,51,'+'],[428,58,'+8']])
+                drawButton(leftMenuCtx,x,y,w,h,text,false);
+        }
+        function changeBrushRadius(x,size,max) {
+            const step=x>=26 && x<=84 ? -8 : x>=89 && x<=140 ? -1 : x>=372 && x<=423 ? 1 : x>=428 && x<=486 ? 8 : 0;
+            return THREE.MathUtils.clamp(size+step,1,max);
+        }
+
         function drawSoftCurve(ctx,s) {
             const x=52,y=345,w=408,h=61, core=x+w*s.inner/s.outer;
             ctx.fillStyle='#393d3d';ctx.fillRect(x,y,w,h);
@@ -2953,9 +2966,7 @@ function updatePlanePreview(start, end, isPainting) {
             drawButton(leftMenuCtx, 330, 70, 132, 50, 'RIBBON', strokeSettings.brush.shape === 'ribbon');
             drawButton(leftMenuCtx, 50, 140, 200, 50, 'SOLID', strokeSettings.brush.volume === 'solid');  
             drawButton(leftMenuCtx, 262, 140, 200, 50, 'SHELL', strokeSettings.brush.volume === 'shell');
-            drawButton(leftMenuCtx, 50, 210, 80, 50, '[-]', false); 
-            drawButton(leftMenuCtx, 140, 210, 232, 50, `Radius: ${strokeSettings.brush.size}`, false); 
-            drawButton(leftMenuCtx, 382, 210, 80, 50, '[+]', false);
+            drawBrushRadius(210,50,strokeSettings.brush.size);
             drawButton(leftMenuCtx, 50, 280, 412, 50, `Pressure Size: ${brushPressureMode ? 'ON' : 'OFF'}`, brushPressureMode);
         } else if (activeTool === 'extrude') {
             drawButton(leftMenuCtx, 20, 60, 110, 40, 'FREE', extrudeAxis === 'free');
@@ -3035,9 +3046,7 @@ function updatePlanePreview(start, end, isPainting) {
                     drawButton(leftMenuCtx, 262, 285, 200, 45, 'Shape: SPHERE', strokeSettings.paint.shape === 'sphere');
                     drawButton(leftMenuCtx, 50, 340, 200, 45, 'SOLID', strokeSettings.paint.volume === 'solid');
                     drawButton(leftMenuCtx, 262, 340, 200, 45, 'SHELL', strokeSettings.paint.volume === 'shell');
-                    drawButton(leftMenuCtx, 50, 395, 80, 45, '[-]', false);
-                    drawButton(leftMenuCtx, 140, 395, 232, 45, `Radius: ${strokeSettings.paint.size}`, false);
-                    drawButton(leftMenuCtx, 382, 395, 80, 45, '[+]', false);
+                    drawBrushRadius(395,45,strokeSettings.paint.size);
                 }
             } else if (activeTool === 'softSculpt') {
                 const twist=softSettings.mode==='twist';
@@ -3075,7 +3084,7 @@ function updatePlanePreview(start, end, isPainting) {
                 leftMenuCtx.fillText('Hold the right trigger and brush across a surface.',256,426,458);
                 leftMenuCtx.fillText('Hold still for another smoothing pass.',256,453,458);
             } else if (activeTool === 'sculpt') {
-                drawButton(leftMenuCtx, 50, 70, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 70, 232, 50, `Radius: ${sculptSize}`, false); drawButton(leftMenuCtx, 382, 70, 80, 50, '[+]', false);
+                drawBrushRadius(70,50,sculptSize);
                 drawButton(leftMenuCtx, 50, 140, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 140, 232, 50, `Density: ${sculptDensity}`, false); drawButton(leftMenuCtx, 382, 140, 80, 50, '[+]', false);
                 drawButton(leftMenuCtx, 50, 210, 412, 50, `Pressure Size: ${sculptPressureMode ? 'ON' : 'OFF'}`, sculptPressureMode);
             } else if (activeTool === 'bouncy') {
@@ -3315,7 +3324,7 @@ if (cy >= 60 && cy <= 90) {
 	    } else if (activeTool === 'brush') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 180) strokeSettings.brush.shape = 'cube'; else if (cx >= 190 && cx <= 320) strokeSettings.brush.shape = 'sphere'; else if (cx >= 330 && cx <= 462) strokeSettings.brush.shape = 'ribbon'; }
                 if (cy >= 140 && cy <= 190) { if (cx >= 50 && cx <= 250) strokeSettings.brush.volume = 'solid'; if (cx >= 262 && cx <= 462) strokeSettings.brush.volume = 'shell'; }
-                if (cy >= 210 && cy <= 260) { if (cx >= 50 && cx <= 130) strokeSettings.brush.size = Math.max(1, strokeSettings.brush.size - 1); if (cx >= 382 && cx <= 462) strokeSettings.brush.size = Math.min(20, strokeSettings.brush.size + 1); } 
+                if (cy >= 210 && cy <= 260) strokeSettings.brush.size = changeBrushRadius(cx,strokeSettings.brush.size,brushLimits.brush); 
                 if (cy >= 280 && cy <= 330) { if (cx >= 50 && cx <= 462) brushPressureMode = !brushPressureMode; }
 
             } else if (activeTool === 'extrude') {
@@ -3377,7 +3386,7 @@ if (cy >= 60 && cy <= 90) {
  else if (activeTool === 'paint') {
                 if (cy >= 55 && cy <= 100) {
                     if (cx >= 50 && cx <= 250) paintMode = 'brush';
-                    if (cx >= 262 && cx <= 462) paintMode = 'bucket';
+                    if (cx >= 262 && cx <= 462) { closeWideBrush(); paintMode = 'bucket'; }
                 } else if (cy >= 110 && cy <= 155) {
                     if (cx >= 50 && cx <= 180) paintAction = 'replace';
                     else if (cx >= 191 && cx <= 321) paintAction = 'blend';
@@ -3397,8 +3406,7 @@ if (cy >= 60 && cy <= 90) {
                         if (cx >= 50 && cx <= 250) strokeSettings.paint.volume = 'solid';
                         if (cx >= 262 && cx <= 462) strokeSettings.paint.volume = 'shell';
                     } else if (cy >= 395 && cy <= 440) {
-                        if (cx >= 50 && cx <= 130) strokeSettings.paint.size = Math.max(1, strokeSettings.paint.size - 1);
-                        if (cx >= 382 && cx <= 462) strokeSettings.paint.size = Math.min(20, strokeSettings.paint.size + 1);
+                        strokeSettings.paint.size = changeBrushRadius(cx,strokeSettings.paint.size,brushLimits.paint);
                     }
                 }
             } else if (activeTool === 'softSculpt') {
@@ -3428,7 +3436,7 @@ if (cy >= 60 && cy <= 90) {
                     relaxSettings.preserveThickness=!relaxSettings.preserveThickness;
                 }
             } else if (activeTool === 'sculpt') {
-                if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 130) sculptSize = Math.max(1, sculptSize - 1); if (cx >= 382 && cx <= 462) sculptSize = Math.min(20, sculptSize + 1); }
+                if (cy >= 70 && cy <= 120) sculptSize = changeBrushRadius(cx,sculptSize,brushLimits.sculpt);
                 if (cy >= 140 && cy <= 190) { if (cx >= 50 && cx <= 130) sculptDensity = Math.max(1, sculptDensity - 1); if (cx >= 382 && cx <= 462) sculptDensity = Math.min(10, sculptDensity + 1); }
                 if (cy >= 210 && cy <= 260) { if (cx >= 50 && cx <= 462) sculptPressureMode = !sculptPressureMode; }
             } else if (activeTool === 'bouncy') {
@@ -3877,7 +3885,7 @@ if (cy >= 60 && cy <= 90) {
             for (const [id, profile] of Object.entries(strokeSettings)) {
                 const stored = saved.strokeSettings?.[id];
                 const shape = stored?.shape ?? saved.brushShape;
-                profile.size = bounded(stored?.size ?? saved.brushSize, 20);
+                profile.size = bounded(stored?.size ?? saved.brushSize, brushLimits[id] || 20);
                 profile.shape = shape === 'sphere' || (id === 'brush' && shape === 'ribbon') ? shape : 'cube';
                 profile.volume = (stored?.volume ?? saved.brushVolume) === 'solid' ? 'solid' : 'shell';
             }
@@ -3951,6 +3959,11 @@ if (cy >= 60 && cy <= 90) {
         }
         updateRightMenuTexture();
         function activateStudioTool(toolId){
+            if (formJob?.brush && toolId!==activeTool) {
+                closeWideBrush();
+                formJob.finished.then(()=>activateStudioTool(toolId));
+                return;
+            }
             if (formJob) return;
             if(toolId === activeTool) return;
             if(!studioTools.some(t=>t.id===toolId))return;
@@ -4582,6 +4595,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
+            closeWideBrush();
             if (formJob) await formJob.finished;
             if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
@@ -5037,6 +5051,7 @@ if (cy >= 60 && cy <= 90) {
                     } catch { diskIssue = true; }
                 }
 
+                closeWideBrush();
                 if (formJob) await formJob.finished;
                 if (relaxStroke) { endRelaxStroke(true); await relaxInput.finished; }
                 if (softStroke?.phase === 'drag') releaseSoftPull();
@@ -5249,6 +5264,7 @@ if (cy >= 60 && cy <= 90) {
 
             try {
                 const {meta, loaded, voxelCount} = await readVTBProject(source);
+                closeWideBrush();
                 if (formJob) await formJob.finished;
                 if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
                 if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -5372,8 +5388,8 @@ if (cy >= 60 && cy <= 90) {
                     if (t.extrudeVolumeMode !== undefined) extrudeVolumeMode = t.extrudeVolumeMode;
                     restoreToolProfiles(t);
                     if (t.brushPressureMode !== undefined) brushPressureMode = t.brushPressureMode;
-                    if (t.sculptSize !== undefined) sculptSize = t.sculptSize;
-                    if (t.sculptDensity !== undefined) sculptDensity = t.sculptDensity;
+                    if (Number.isInteger(t.sculptSize)) sculptSize = THREE.MathUtils.clamp(t.sculptSize,1,brushLimits.sculpt);
+                    if (Number.isFinite(t.sculptDensity)) sculptDensity = THREE.MathUtils.clamp(t.sculptDensity,1,10);
                     if (t.sculptPressureMode !== undefined) sculptPressureMode = t.sculptPressureMode;
                     if (t.bouncyRadius !== undefined) bouncyRadius = t.bouncyRadius;
                     if (t.bouncySpeed !== undefined) bouncySpeed = t.bouncySpeed;
@@ -6063,61 +6079,64 @@ if (cy >= 60 && cy <= 90) {
             if (!chunk) return;
 
             const lx = gx & 31, ly = gy & 31, lz = gz & 31, lIdx = lx | (ly << 5) | (lz << 10);
-            const entry = chunk.findVoxel(lIdx), m = entry >> 16;
-            if (entry >= 0) {
-                const vHash = (gx + 32768) + (gy + 32768) * 65536 + (gz + 32768) * 4294967296;
-                if ((action === 'bright_up' || action === 'bright_down' || action === 'blend') && paintStrokeNow > 0) {
-                    const lastT = paintVoxelTimeMap.get(vHash);
-                    if (lastT !== undefined && (paintStrokeNow - lastT) < 150) return;
-                    paintVoxelTimeMap.set(vHash, paintStrokeNow);
-                }
-
-                const bytes = chunk.layers[m].colors, j = 3 * (entry & 65535);
-                const r0 = bytes[j], g0 = bytes[j+1], b0 = bytes[j+2];
-                queryColor.setRGB(r0/255,g0/255,b0/255);
-
-                let finalMat = targetM;
-                if (action === 'material') {
-                    finalMat = targetM;
-                    tempPaintColor.copy(queryColor);
-                } else if (action === 'bright_up' || action === 'bright_down') {
-                    finalMat = m;
-                    const dir = action === 'bright_up' ? 1 : -1;
-                    const step = paintStrength * 0.015 * dir;
-                    queryColor.getHSL(tempHSL);
-                    const nextL = THREE.MathUtils.clamp(tempHSL.l + step, 0, 1);
-                    tempPaintColor.setHSL(tempHSL.h, tempHSL.s, nextL);
-                    if (Math.round(tempPaintColor.r * 255) === r0 &&
-                        Math.round(tempPaintColor.g * 255) === g0 &&
-                        Math.round(tempPaintColor.b * 255) === b0) {
-                        const nudge = dir / 255;
-                        tempPaintColor.setRGB(
-                            THREE.MathUtils.clamp(queryColor.r + nudge, 0, 1),
-                            THREE.MathUtils.clamp(queryColor.g + nudge, 0, 1),
-                            THREE.MathUtils.clamp(queryColor.b + nudge, 0, 1)
-                        );
-                    }
-                } else if (action === 'blend') {
-                    finalMat = m;
-                    const step = paintStrength * 0.025;
-                    tempPaintColor.copy(queryColor).lerp(color, step);
-                    const tr = Math.round(color.r * 255), tg = Math.round(color.g * 255), tb = Math.round(color.b * 255);
-                    let nr = Math.round(tempPaintColor.r * 255), ng = Math.round(tempPaintColor.g * 255), nb = Math.round(tempPaintColor.b * 255);
-                    if (nr === r0 && ng === g0 && nb === b0) {
-                        if (nr !== tr) nr += Math.sign(tr - nr);
-                        if (ng !== tg) ng += Math.sign(tg - ng);
-                        if (nb !== tb) nb += Math.sign(tb - nb);
-                        tempPaintColor.setRGB(nr / 255, ng / 255, nb / 255);
-                    }
-                } else {
-                    finalMat = targetM;
-                    tempPaintColor.copy(color);
-                }
-
-                applyVoxelState(chunk,lIdx,entry,gx,gy,gz,((finalMat + 1) << 24) | voxelRGB(tempPaintColor));
-            }
+            const entry = chunk.findVoxel(lIdx);
+            if (entry>=0) recolorBrushEntry(chunk,lIdx,entry,gx,gy,gz,color,action,paintStrength,paintStrokeNow,targetM);
         }
+        function recolorBrushEntry(chunk,lIdx,entry,gx,gy,gz,color,action,strength,time,targetM) {
+            const m=entry>>16;
+            if ((action === 'bright_up' || action === 'bright_down' || action === 'blend') && time > 0) {
+                let blocks=paintVoxelTimeMap.get(chunk);
+                if (!blocks) paintVoxelTimeMap.set(chunk,blocks=[]);
+                const key=lIdx>>>8, slot=lIdx&255;
+                const times=blocks[key] || (blocks[key]=new Float64Array(256));
+                if (times[slot] && time-times[slot]<150) return;
+                times[slot]=time;
+            }
 
+            const bytes = chunk.layers[m].colors, j = 3 * (entry & 65535);
+            const r0 = bytes[j], g0 = bytes[j+1], b0 = bytes[j+2];
+            queryColor.setRGB(r0/255,g0/255,b0/255);
+
+            let finalMat = targetM;
+            if (action === 'material') {
+                finalMat = targetM;
+                tempPaintColor.copy(queryColor);
+            } else if (action === 'bright_up' || action === 'bright_down') {
+                finalMat = m;
+                const dir = action === 'bright_up' ? 1 : -1;
+                const step = strength * 0.015 * dir;
+                queryColor.getHSL(tempHSL);
+                const nextL = THREE.MathUtils.clamp(tempHSL.l + step, 0, 1);
+                tempPaintColor.setHSL(tempHSL.h, tempHSL.s, nextL);
+                if (Math.round(tempPaintColor.r * 255) === r0 &&
+                    Math.round(tempPaintColor.g * 255) === g0 &&
+                    Math.round(tempPaintColor.b * 255) === b0) {
+                    const nudge = dir / 255;
+                    tempPaintColor.setRGB(
+                        THREE.MathUtils.clamp(queryColor.r + nudge, 0, 1),
+                        THREE.MathUtils.clamp(queryColor.g + nudge, 0, 1),
+                        THREE.MathUtils.clamp(queryColor.b + nudge, 0, 1)
+                    );
+                }
+            } else if (action === 'blend') {
+                finalMat = m;
+                const step = strength * 0.025;
+                tempPaintColor.copy(queryColor).lerp(color, step);
+                const tr = Math.round(color.r * 255), tg = Math.round(color.g * 255), tb = Math.round(color.b * 255);
+                let nr = Math.round(tempPaintColor.r * 255), ng = Math.round(tempPaintColor.g * 255), nb = Math.round(tempPaintColor.b * 255);
+                if (nr === r0 && ng === g0 && nb === b0) {
+                    if (nr !== tr) nr += Math.sign(tr - nr);
+                    if (ng !== tg) ng += Math.sign(tg - ng);
+                    if (nb !== tb) nb += Math.sign(tb - nb);
+                    tempPaintColor.setRGB(nr / 255, ng / 255, nb / 255);
+                }
+            } else {
+                finalMat = targetM;
+                tempPaintColor.copy(color);
+            }
+
+            applyVoxelState(chunk,lIdx,entry,gx,gy,gz,((finalMat + 1) << 24) | voxelRGB(tempPaintColor));
+        }
 
 	function setVoxel(gx, gy, gz, isP, color, mOver = -1) {
             const mat = mOver === -1 ? matTypes[0] : mOver;
@@ -6704,16 +6723,6 @@ if (cy >= 60 && cy <= 90) {
             leftMenuNeedsUpdate = true;
         }
 
-        function executeSculpt(pos, isP, overrideSize = sculptSize) {
-            const r=overrideSize, rSq=(r+0.5)*(r+0.5), cGx=Math.round(pos.x/VOXEL_SIZE), cGy=Math.round(pos.y/VOXEL_SIZE), cGz=Math.round(pos.z/VOXEL_SIZE), fac=(sculptDensity/10)*0.15; 
-            for (let dx=-r; dx<=r; dx++) for (let dy=-r; dy<=r; dy++) {
-                const dxySq=dx*dx+dy*dy; if(dxySq>rSq) continue;
-                const mDz=Math.floor(Math.sqrt(rSq-dxySq));
-                for (let dz=-mDz; dz<=mDz; dz++) { const d=Math.sqrt(dxySq+dz*dz), fall=Math.max(0,1-(d/(r+0.1))), pr=fall*fall*fac; if(Math.random()<pr) { const gx=cGx+dx, gy=cGy+dy, gz=cGz+dz; if(isP) setVoxel(gx,gy,gz,true,getDrawColor(gx,gy,gz,cGx-r,cGx+r,cGy-r,cGy+r,cGz-r,cGz+r,activeMatSlot),matTypes[activeMatSlot]); else setVoxel(gx,gy,gz,false,null); } }
-            }
-        leftMenuNeedsUpdate = true;
-        }
-
         function getEffectiveBrushSize(isRight) {
             if (!brushPressureMode || activeTool !== 'brush') return strokeSettings.brush.size;
             const pressure = isRight ? rightTriggerValue : leftTriggerValue;
@@ -6742,39 +6751,15 @@ if (cy >= 60 && cy <= 90) {
             return Math.round(1 + (sculptSize - 1) * easedPressure);
         }
 
-        const brushKernelCache = new Map();
-        function getBrushKernel(sphere, r) {
-            const key = (sphere ? 256 : 0) + r;
-            let rows = brushKernelCache.get(key);
-            if (rows) return rows;
-            const width = 2*r + 1, radiusSquared = (r + 0.4) ** 2;
-            rows = new Int8Array(width * width * 4);
-            let length = 0;
-            function limit(x,y) {
-                const zSquared = radiusSquared - x*x - y*y;
-                return zSquared < 0 ? -1 : Math.floor(Math.sqrt(zSquared));
-            }
-            for (let x = -r; x <= r; x++) for (let y = -r; y <= r; y++) {
-                const outer = sphere ? limit(x,y) : r;
-                if (outer < 0) continue;
-                // A voxel is interior only when all six axial neighbours fit.
-                const inner = sphere ? Math.min(outer-1, limit(Math.abs(x)+1,y), limit(x,Math.abs(y)+1))
-                    : Math.abs(x) === r || Math.abs(y) === r ? -1 : r-1;
-                rows[length++] = x; rows[length++] = y;
-                rows[length++] = outer; rows[length++] = inner;
-            }
-            rows = rows.subarray(0,length);
-            brushKernelCache.set(key,rows);
-            return rows;
-        }
-
         // Only cache occupancy for the working area of the brush. Bit z in word
         // (x,y) says whether an erase on that cell can actually change the model.
         const eraseMaskChunks = new Array(64).fill(null);
         let nextEraseMask = 0;
         function occupiedColumn(x,y,z) {
             const chunk = getChunkFast(x >> 5,y >> 5,z >> 5);
-            if (!chunk) return 0;
+            return chunk ? occupancyWords(chunk)[(x & 31) | ((y & 31) << 5)] : 0;
+        }
+        function occupancyWords(chunk) {
             let words = chunk.eraseMask;
             if (!words) {
                 const old = eraseMaskChunks[nextEraseMask];
@@ -6792,7 +6777,7 @@ if (cy >= 60 && cy <= 90) {
                 eraseMaskChunks[nextEraseMask] = chunk;
                 nextEraseMask = (nextEraseMask + 1) % eraseMaskChunks.length;
             }
-            return words[(x & 31) | ((y & 31) << 5)];
+            return words;
         }
         function mirroredColumn(x,y,z) { return occupiedColumn(x,y,z) | occupiedColumn(-x,y,z); }
         function writeMirrorX(x,y,z,state) {
@@ -6800,122 +6785,464 @@ if (cy >= 60 && cy <= 90) {
             if (x !== 0) writeVoxelState(-x,y,z,state);
         }
 
-        function visitFreshSpan(x, y, lo, hi, remember, visit, occupied) {
-            const cx = x >> 5, cy = y >> 5, row = (x & 31) | ((y & 31) << 5);
-            while (lo <= hi) {
-                const base = lo & ~31, end = Math.min(hi,base+31), key = chunkKey(cx,cy,lo >> 5);
-                let words = strokeCoverage.get(key);
-                if (!words && remember) strokeCoverage.set(key,words = new Uint32Array(1024));
-                const mask = (-1 << (lo-base)) & (0xffffffff >>> (31-(end-base)));
-                let fresh = mask & ~(words ? words[row] : 0);
-                if (fresh && remember) words[row] |= mask;
-                if (fresh && occupied) fresh &= occupied(x,y,base);
-                while (fresh) {
-                    const bit = fresh & -fresh;
-                    visit(x,y,base + 31 - Math.clz32(bit));
-                    fresh ^= bit;
+        // Cache one quadrant of a spherical stamp. A table entry is the last
+        // included Z on a row; symmetry supplies the other seven octants.
+        const brushKernels = new Map();
+        function brushKernel(radius) {
+            let kernel = brushKernels.get(radius);
+            if (kernel) return kernel;
+            const width = radius + 2, squared = (radius + .4) ** 2;
+            kernel = new Int16Array(width * width).fill(-1);
+            for (let x=0; x<=radius; x++) for (let y=0; y<=radius; y++) {
+                const left = squared - x*x - y*y;
+                if (left >= 0) kernel[x*width+y] = Math.floor(Math.sqrt(left));
+            }
+            brushKernels.set(radius,kernel);
+            return kernel;
+        }
+
+        function brushExtent(s, dx, dy, inside) {
+            const x=Math.abs(dx), y=Math.abs(dy), r=s.r;
+            if (x>r || y>r) return -1;
+            if (!s.kernel) return inside ? (x<r && y<r ? r-1 : -1) : r;
+            const i=x*(r+2)+y, outer=s.kernel[i];
+            return inside ? Math.min(outer-1,s.kernel[i+1],s.kernel[i+r+2]) : outer;
+        }
+
+        function brushStamp(pos, size, tool, add, action, quat) {
+            const cx=Math.round(pos.x/VOXEL_SIZE), cy=Math.round(pos.y/VOXEL_SIZE), cz=Math.round(pos.z/VOXEL_SIZE);
+            const spray=tool==='sculpt', paint=tool==='paint', r=spray ? size : size-1;
+            const profile=strokeSettings[paint ? 'paint' : 'brush'];
+            const ribbon=tool==='brush' && profile.shape==='ribbon' && quat;
+            const extent=ribbon ? Math.ceil(size*1.5) : r;
+            const shell=!spray && add && profile.volume==='shell' && r>0;
+            const mode=colorModes[activeMatSlot];
+            const repaint=paint || (add && (mode==='grad_h' || mode==='grad_v' || mode==='shift'));
+            const locked=(isDrawing || isErasing) && lockCtx.active;
+            const syms=locked ? lockCtx.symmetries : activeSymmetries;
+            const origin=locked ? {...lockCtx.startG} : ZERO_GRID_POS;
+            const axial=syms.length<=2 && syms[0]?.sx===1 &&
+                (syms.length===1 || syms[1].sx===-1) &&
+                syms.every(t=>!t.p && !t.tx && !t.ty && !t.tz && t.sy===1 && t.sz===1);
+            const ink=add && (!paint || action==='replace' || action==='blend') ?
+                formInk(activeMatSlot,[cx-extent,cy-extent,cz-extent],[cx+extent,cy+extent,cz+extent],paint && action==='blend') : null;
+            const s={tool,add,action,cx,cy,cz,r,size,shell,repaint,ink,syms,origin,axial,
+                mirror:axial && syms.length===2, mat:matTypes[activeMatSlot], strength:paintStrength,
+                time:paintStrokeNow, density:sculptDensity*.015, next:null, previous:null,
+                kernel:!ribbon && !spray && profile.shape==='sphere' ? brushKernel(r) : null};
+            if (ribbon) {
+                worldGroup.getWorldQuaternion(tempBrushWQuat);
+                s.rotation=new THREE.Quaternion().copy(quat).invert().multiply(tempBrushWQuat);
+            }
+            return s;
+        }
+
+        function stampState(s,x,y,z) {
+            if (!s.ink) return (s.mat+1)<<24;
+            return s.ink.fixed === null ? s.ink.at(x,y,z) : s.ink.fixed;
+        }
+
+        // Work on a chunk and its local voxel index once per column word.
+        // 'mark' remembers the swept volume. 'outside' leaves hollow strokes' interiors open.
+        function brushWord(s,x,y,base,mask,coverage,erase) {
+            const row=(x&31)|((y&31)<<5), cx=x>>5, cy=y>>5, cz=base>>5;
+            if (coverage!=='all') {
+                const key=chunkKey(cx,cy,cz);
+                let words=strokeCoverage.get(key);
+                if (words) mask &= ~words[row];
+                if (!mask) return;
+                if (coverage==='mark') {
+                    if (!words) strokeCoverage.set(key,words=new Uint32Array(1024));
+                    words[row] |= mask;
                 }
-                lo = end + 1;
+            }
+            const occupied=erase;
+            const primaryMask=occupied ? mask & occupiedColumn(x,y,base) : mask;
+            const reflectedMask=s.mirror && x!==0 ? (occupied ? mask & occupiedColumn(-x,y,base) : mask) : 0;
+            let bits=primaryMask|reflectedMask;
+            if (!bits) return;
+            const first=primaryMask ? brushChunk(cx,cy,cz,!occupied) : null;
+            const second=reflectedMask ? brushChunk((-x)>>5,cy,cz,!occupied) : null;
+            const reflectedRow=((-x)&31)|((y&31)<<5);
+            while (bits) {
+                const bit=bits&-bits, k=31-Math.clz32(bit), z=base+k, offset=k<<10;
+                const state=erase ? 0 : stampState(s,x,y,z);
+                if (primaryMask&bit) editBrushCell(s,first,row|offset,x,y,z,state);
+                if (reflectedMask&bit) editBrushCell(s,second,reflectedRow|offset,-x,y,z,state);
+                bits^=bit;
             }
         }
 
-        function visitBrushRows(rows, cx, cy, cz, part, coverage, visit, occupied = null) {
-            function span(x,y,lo,hi) {
-                if (coverage === 'all') {
-                    for (let z = lo; z <= hi; z++) visit(x,y,z);
-                } else visitFreshSpan(x,y,lo,hi,coverage === 'mark',visit,occupied);
+        function brushChunk(cx,cy,cz,create) {
+            let chunk=getChunkFast(cx,cy,cz);
+            if (!chunk && create) {
+                chunk=new Chunk(cx,cy,cz);
+                chunks.set(chunkKey(cx,cy,cz),chunk);
+                chunkCacheValues[chunkCacheSlot(cx,cy,cz)]=chunk;
             }
-            for (let i = 0; i < rows.length; i += 4) {
-                const x = cx + rows[i], y = cy + rows[i+1], outer = rows[i+2], inner = rows[i+3];
-                if (part === 'interior') {
-                    if (inner >= 0) span(x,y,cz-inner,cz+inner);
-                } else if (part === 'surface' && inner >= 0) {
-                    span(x,y,cz-outer,cz-inner-1);
-                    span(x,y,cz+inner+1,cz+outer);
-                } else span(x,y,cz-outer,cz+outer);
+            return chunk;
+        }
+
+        function editBrushCell(s,chunk,local,x,y,z,state,entry=chunk.findVoxel(local)) {
+            if (s.tool==='paint' && entry<0) return;
+            if (s.tool==='paint' && s.action!=='replace') {
+                if (s.action==='material') {
+                    const rgb=chunk.layers[entry>>16].colors;
+                    state=((s.mat+1)<<24) | readRGB(rgb,(entry&65535)*3);
+                } else {
+                    recolorBrushEntry(chunk,local,entry,x,y,z,state,s.action,s.strength,s.time);
+                    return;
+                }
+            }
+            applyVoxelState(chunk,local,entry,x,y,z,state);
+        }
+
+        function writeBrushRange(s,x,y,lo,hi,coverage,erase) {
+            for (let z=lo; z<=hi;) {
+                const base=z&~31, end=Math.min(hi,base+31);
+                const mask=(-1<<(z-base)) & (-1>>>(31-(end-base)));
+                brushWord(s,x,y,base,mask,coverage,erase);
+                z=end+1;
+            }
+            s.work+=hi-lo+1;
+        }
+
+        // Non-axial copies keep the transform order and the extra polar seam voxel.
+        function* brushSpan(s,x,y,lo,hi,coverage,erase) {
+            if (s.axial) {
+                writeBrushRange(s,x,y,lo,hi,coverage,erase);
+                if (s.work>=384) { s.work=0; yield; }
+                return;
+            }
+            const row=(x&31)|((y&31)<<5);
+            for (let z=lo; z<=hi;) {
+                const base=z&~31, end=Math.min(hi,base+31);
+                let mask=(-1<<(z-base)) & (-1>>>(31-(end-base)));
+                if (coverage!=='all') {
+                    const key=chunkKey(x>>5,y>>5,z>>5);
+                    let words=strokeCoverage.get(key);
+                    if (words) mask &= ~words[row];
+                    if (mask && coverage==='mark') {
+                        if (!words) strokeCoverage.set(key,words=new Uint32Array(1024));
+                        words[row] |= mask;
+                    }
+                }
+                while (mask) {
+                    const bit=mask&-mask, gz=base+31-Math.clz32(bit);
+                    let state=0;
+                    if (s.tool==='paint') {
+                        s.sourceX=x; s.sourceY=y; s.sourceZ=gz; s.sourceState=null;
+                    } else if (!erase) state=stampState(s,x,y,gz);
+                    for (const sym of s.syms) {
+                        writeSymmetryCopy(sym,x-s.origin.x,y-s.origin.y,gz-s.origin.z,state,s.write);
+                        if (++s.work>=128) { s.work=0; yield; }
+                    }
+                    mask^=bit;
+                }
+                z=end+1;
             }
         }
 
-        function stampColor(cx,cy,cz,r,slot) {
-            const mode = colorModes[slot], colors = slotColors[slot];
-            if (mode === 'solid') return () => colors[slot === activeMatSlot ? activeColorSubSlot : 0];
-            if (mode === 'shift') {
-                const color = tempColorForDraw[slot].copy(colors[0]).lerp(colors[1],shiftProgress);
-                return () => color;
+        function* brushRows(s,part,coverage,erase) {
+            const skip=s.next || s.previous;
+            for (let dx=-s.r; dx<=s.r; dx++) {
+                const x=s.cx+dx, height=brushExtent(s,dx,0,false);
+                for (let dy=-height; dy<=height; dy++) {
+                    const y=s.cy+dy, outer=brushExtent(s,dx,dy,false);
+                    const inner=part==='all' ? -1 : brushExtent(s,dx,dy,true);
+                    if (part==='inside' && inner<0) continue;
+                    const radius=part==='inside' ? inner : outer;
+                    let z=s.cz-radius;
+                    const end=s.cz+radius;
+                    const hole=part==='shell' ? inner : -1;
+                    // Previous marked voxels need no repeat visit. For overlapping
+                    // gradient/replace stamps, a queued successor owns their final color.
+                    const cut=skip ? brushExtent(skip,x-skip.cx,y-skip.cy,!!s.previous && skip.shell) : -1;
+                    const holeLo=hole>=0 ? s.cz-hole : Infinity, holeHi=s.cz+hole;
+                    const cutLo=cut>=0 ? skip.cz-cut : Infinity, cutHi=cut>=0 ? skip.cz+cut : -Infinity;
+                    while (z<=end) {
+                        if (z>=holeLo && z<=holeHi) { z=holeHi+1; continue; }
+                        if (z>=cutLo && z<=cutHi) { z=cutHi+1; continue; }
+                        let last=end;
+                        if (z<holeLo) last=Math.min(last,holeLo-1);
+                        if (z<cutLo) last=Math.min(last,cutLo-1);
+                        if (s.axial) writeBrushRange(s,x,y,z,last,coverage,erase);
+                        else yield* brushSpan(s,x,y,z,last,coverage,erase);
+                        z=last+1;
+                    }
+                    if (++s.work>=384) { s.work=0; yield; }
+                }
+                // Empty or already-covered rows still share the frame budget.
+                if ((dx&7)===0) yield;
             }
-            if (mode === 'grad_h' || mode === 'grad_v') {
-                gradDir.set(mode === 'grad_h' ? 1 : 0, mode === 'grad_v' ? 1 : 0, 0).applyQuaternion(currentGradientQuat);
-                const dx = gradDir.x, dy = gradDir.y, dz = gradDir.z;
-                const extent = Math.abs(r*dx) + Math.abs(r*dy) + Math.abs(r*dz);
-                return (x,y,z) => {
-                    const proj = (x-cx)*dx + (y-cy)*dy + (z-cz)*dz;
-                    const t = extent > 0.001 ? THREE.MathUtils.clamp((proj / extent + 1) / 2, 0, 1) : 0.5;
-                    return tempColorForDraw[slot].copy(colors[0]).lerp(colors[1],t);
+        }
+        function brushMask(base,lo,hi) {
+            const a=Math.max(0,lo-base), b=Math.min(31,hi-base);
+            return a>b ? 0 : (-1<<a) & (-1>>>(31-b));
+        }
+
+        // Paint can skip empty chunks, then use 32 occupancy bits at a time.
+        // Source X sign is ordered so gradated and continuous paint at mirror
+        // crossings has exactly the same winner as an ascending-X brush pass.
+        function* paintRegion(s,sign,srcMin,srcMax) {
+            if (srcMin>srcMax) return;
+            const minX=sign===1 ? srcMin : -srcMax, maxX=sign===1 ? srcMax : -srcMin;
+            const minY=s.cy-s.r, maxY=s.cy+s.r, minZ=s.cz-s.r, maxZ=s.cz+s.r, skip=s.next;
+            for (let cx=minX>>5; cx<=maxX>>5; cx++) for (let cy=minY>>5; cy<=maxY>>5; cy++) {
+                for (let cz=minZ>>5; cz<=maxZ>>5; cz++) {
+                    if ((s.work+=8)>=384) { s.work=0; yield; }
+                    const chunk=getChunkFast(cx,cy,cz);
+                    if (!chunk) continue;
+                    const words=occupancyWords(chunk), base=cz*32;
+                    const x0=Math.max(minX,cx*32), x1=Math.min(maxX,cx*32+31);
+                    for (let x=x0; x<=x1; x++) {
+                        const sx=sign*x, dx=sx-s.cx, height=brushExtent(s,dx,0,false);
+                        const y0=Math.max(cy*32,s.cy-height), y1=Math.min(cy*32+31,s.cy+height);
+                        for (let y=y0; y<=y1; y++) {
+                            const row=(x&31)|((y&31)<<5);
+                            let bits=words[row];
+                            if (!bits) continue;
+                            const dy=y-s.cy, outer=brushExtent(s,dx,dy,false);
+                            bits &= brushMask(base,s.cz-outer,s.cz+outer);
+                            if (!bits) continue;
+                            if (s.shell) {
+                                const inner=brushExtent(s,dx,dy,true);
+                                bits &= ~brushMask(base,s.cz-inner,s.cz+inner);
+                            }
+                            if (skip) {
+                                const cut=brushExtent(skip,sx-skip.cx,y-skip.cy,false);
+                                bits &= ~brushMask(base,skip.cz-cut,skip.cz+cut);
+                            }
+                            while (bits) {
+                                const bit=bits&-bits, k=31-Math.clz32(bit), z=base+k;
+                                editBrushCell(s,chunk,row|(k<<10),x,y,z,stampState(s,sx,y,z));
+                                bits^=bit; s.work++;
+                            }
+                            if (s.work>=384) { s.work=0; yield; }
+                        }
+                    }
+                }
+            }
+        }
+        function* paintAxial(s) {
+            const lo=s.cx-s.r, hi=s.cx+s.r;
+            if (!s.mirror) { yield* paintRegion(s,1,lo,hi); return; }
+            for (const [a,b] of [[lo,Math.min(hi,-1)],[Math.max(lo,0),hi]]) {
+                yield* paintRegion(s,1,a,b);
+                yield* paintRegion(s,-1,a===0 ? 1 : a,b);
+            }
+        }
+
+        // A ribbon is a long, thin oriented box. Sweep its longest projected
+        // axis; at each integer slice only a small cross section can intersect.
+        function* ribbonStamp(s) {
+            const q=s.rotation, size=s.size, reach=Math.ceil(size*1.5);
+            const m=new THREE.Matrix4().makeRotationFromQuaternion(q).elements;
+            const direction=[m[0],m[4],m[8]];
+            let axis=0;
+            if (Math.abs(direction[1])>Math.abs(direction[axis])) axis=1;
+            if (Math.abs(direction[2])>Math.abs(direction[axis])) axis=2;
+            const a=(axis+1)%3, b=(axis+2)%3, ratioA=direction[a]/direction[axis], ratioB=direction[b]/direction[axis];
+            const width=k=>Math.min(reach,Math.ceil(size*Math.abs(direction[k])+.75*(Math.abs(m[4*k+1])+Math.abs(m[4*k+2]))));
+            const cross=(k,ratio)=>.75*(Math.abs(m[4*k+1]-ratio*m[4*axis+1])+Math.abs(m[4*k+2]-ratio*m[4*axis+2]));
+            const ax=width(axis), wa=width(a), wb=width(b), padA=cross(a,ratioA), padB=cross(b,ratioB);
+            const offsets=[0,0,0], rows=[];
+            for (let d=-ax; d<=ax; d++) {
+                offsets[axis]=d;
+                for(let u=Math.max(-wa,Math.floor(d*ratioA-padA));u<=Math.min(wa,Math.ceil(d*ratioA+padA));u++) {
+                    offsets[a]=u;
+                    for(let v=Math.max(-wb,Math.floor(d*ratioB-padB));v<=Math.min(wb,Math.ceil(d*ratioB+padB));v++) {
+                        offsets[b]=v;
+                        const [dx,dy,dz]=offsets;
+                        tempBrushLocalOffset.set(dx*VOXEL_SIZE,dy*VOXEL_SIZE,dz*VOXEL_SIZE).applyQuaternion(q);
+                        const lx=Math.abs(tempBrushLocalOffset.x);
+                        if(lx>size*VOXEL_SIZE || Math.abs(tempBrushLocalOffset.y)>.75*VOXEL_SIZE || Math.abs(tempBrushLocalOffset.z)>.75*VOXEL_SIZE) continue;
+                        rows.push({dx,dy,dz,inside:s.shell && lx<s.r*VOXEL_SIZE});
+                    }
+                }
+            }
+            // Preserve v4.20's source order across mirrored ribbon crossings.
+            rows.sort((p,q)=>p.dx-q.dx || p.dy-q.dy || p.dz-q.dz);
+            for(const p of rows){
+                const x=s.cx+p.dx,y=s.cy+p.dy,z=s.cz+p.dz;
+                yield* brushSpan(s,x,y,z,z,p.inside ? 'mark' : s.shell ? 'outside' : 'all',p.inside || !s.add);
+            }
+        }
+
+        // Geometric gaps generate independent Bernoulli candidates inside each
+        // tile. The nearest point bounds the old radial probability everywhere
+        // in the tile; thinning restores the exact probability of each voxel.
+        function* sprayStamp(s) {
+            const r=s.r, radius=r+.1, step=8;
+            if (s.density<=0) return;
+            function nearest(lo,hi) { return Math.max(lo,-hi,0); }
+            for(let dx=-r;dx<=r;dx+=step) for(let dy=-r;dy<=r;dy+=step) for(let dz=-r;dz<=r;dz+=step) {
+                const nx=Math.min(step,r-dx+1),ny=Math.min(step,r-dy+1),nz=Math.min(step,r-dz+1);
+                const a=nearest(dx,dx+nx-1),b=nearest(dy,dy+ny-1),c=nearest(dz,dz+nz-1);
+                const closest=Math.sqrt(a*a+b*b+c*c);
+                if (closest>=radius) continue;
+                const fall=1-closest/radius, upper=s.density*fall*fall, count=nx*ny*nz;
+                const log=Math.log1p(-upper);
+                for(let i=0; i<count;) {
+                    i+=Math.floor(Math.log1p(-Math.random())/log);
+                    if(i>=count) break;
+                    const x=dx+Math.floor(i/(ny*nz)), y=dy+Math.floor(i/nz)%ny, z=dz+i%nz;
+                    i++;
+                    const f=1-Math.sqrt(x*x+y*y+z*z)/radius;
+                    if(f>0 && Math.random()*fall*fall<f*f) {
+                        const gx=s.cx+x,gy=s.cy+y,gz=s.cz+z;
+                        if (s.axial) {
+                            const state=s.add ? stampState(s,gx,gy,gz) : 0;
+                            if (s.mirror) writeMirrorX(gx,gy,gz,state);
+                            else writeVoxelState(gx,gy,gz,state);
+                            s.work++;
+                        } else yield* brushSpan(s,gx,gy,gz,gz,'all',!s.add);
+                    }
+                }
+                if ((s.work+=8)>=384) {s.work=0;yield;}
+            }
+        }
+
+        function* renderStamp(s) {
+            s.work=0;
+            if (!s.axial) {
+                s.write=s.tool!=='paint' ? writeVoxelState : (x,y,z)=>{
+                    const c=getChunkFast(x>>5,y>>5,z>>5);
+                    if (!c) return;
+                    const local=(x&31)|((y&31)<<5)|((z&31)<<10), entry=c.findVoxel(local);
+                    if (entry<0) return;
+                    if (s.sourceState===null) s.sourceState=stampState(s,s.sourceX,s.sourceY,s.sourceZ);
+                    editBrushCell(s,c,local,x,y,z,s.sourceState,entry);
                 };
             }
-            return (x,y,z) => getDrawColor(x,y,z,cx-r,cx+r,cy-r,cy+r,cz-r,cz+r,slot);
+            if (s.tool==='sculpt') yield* sprayStamp(s);
+            else if (s.rotation) yield* ribbonStamp(s);
+            else if (s.tool==='paint' && s.axial) yield* paintAxial(s);
+            else if (s.tool==='paint') yield* brushRows(s,s.shell ? 'shell' : 'all','all',false);
+            else if (s.shell) {
+                yield* brushRows(s,'inside','mark',true);
+                yield* brushRows(s,'shell','outside',false);
+            } else yield* brushRows(s,'all',s.add && s.repaint ? 'all' : 'mark',!s.add);
         }
 
-        const ribbonRotation = new THREE.Matrix4();
-        function placeBrushVoxels(pos, isP, overrideSize = strokeSettings.brush.size, ctrlQuat = null) {
-            const r = overrideSize - 1, profile = strokeSettings.brush;
-            const ribbon = profile.shape === 'ribbon' && ctrlQuat !== null;
-            const shell = isP && profile.volume === 'shell' && r > 0;
-            const reach = ribbon ? Math.ceil(overrideSize * 1.5) : r;
-            const cx = Math.round(pos.x / VOXEL_SIZE), cy = Math.round(pos.y / VOXEL_SIZE), cz = Math.round(pos.z / VOXEL_SIZE);
-            const mat = (matTypes[activeMatSlot] + 1) << 24;
-            const colorAt = isP ? stampColor(cx,cy,cz,reach,activeMatSlot) : null;
-            const axial = polarSymmetry === 1 && !gridCopyX && !gridCopyY && !gridCopyZ && !mirrorY && !mirrorZ;
-            const write = axial ? (mirrorX ? writeMirrorX : writeVoxelState) : setSymmetricState;
-            const occupied = axial ? (mirrorX ? mirroredColumn : occupiedColumn) : null;
-            const erase = (x,y,z) => write(x,y,z,0);
-            const place = isP ? (x,y,z) => write(x,y,z, mat | voxelRGB(colorAt(x,y,z))) : erase;
-
-            if (!ribbon) {
-                const rows = getBrushKernel(profile.shape === 'sphere',r);
-                if (shell) {
-                    visitBrushRows(rows,cx,cy,cz,'interior','mark',erase,occupied);
-                    visitBrushRows(rows,cx,cy,cz,'surface','outside',place);
-                } else {
-                    const mode = colorModes[activeMatSlot];
-                    const repaint = isP && (mode === 'grad_h' || mode === 'grad_v' || mode === 'shift');
-                    visitBrushRows(rows,cx,cy,cz,'all',repaint ? 'all' : 'mark',place,isP ? null : occupied);
-                }
-            } else {
-                const halfW = overrideSize * VOXEL_SIZE, innerW = r * VOXEL_SIZE, halfHD = VOXEL_SIZE * 0.75;
-                worldGroup.getWorldQuaternion(tempBrushWQuat);
-                tempBrushCombinedQuat.multiplyQuaternions(tempBrushInvCtrlQuat.copy(ctrlQuat).invert(),tempBrushWQuat);
-                const m = ribbonRotation.makeRotationFromQuaternion(tempBrushCombinedQuat).elements;
-                // Project the oriented ribbon's half extents onto the voxel grid.
-                // Ceil conservatively, then use the original exact inclusion test.
-                function bound(i) {
-                    return Math.min(reach,Math.ceil(overrideSize*Math.abs(m[i]) + 0.75*(Math.abs(m[i+1])+Math.abs(m[i+2]))));
-                }
-                const bx = bound(0), by = bound(4), bz = bound(8);
-                for (let dx=-bx; dx<=bx; dx++) for (let dy=-by; dy<=by; dy++) for (let dz=-bz; dz<=bz; dz++) {
-                    tempBrushLocalOffset.set(dx*VOXEL_SIZE,dy*VOXEL_SIZE,dz*VOXEL_SIZE).applyQuaternion(tempBrushCombinedQuat);
-                    const lx = Math.abs(tempBrushLocalOffset.x);
-                    if (lx>halfW || Math.abs(tempBrushLocalOffset.y)>halfHD || Math.abs(tempBrushLocalOffset.z)>halfHD) continue;
-                    const x=cx+dx, y=cy+dy, z=cz+dz;
-                    if (shell) {
-                        const interior = lx < innerW;
-                        visitFreshSpan(x,y,z,z,interior,interior ? erase : place);
-                    } else place(x,y,z);
+        let brushPath = null, lastMarkedBrush = null;
+        function stampGeometry(s) { return {cx:s.cx,cy:s.cy,cz:s.cz,r:s.r,kernel:s.kernel,shell:s.shell}; }
+        function linkBrushStamps(a,b) {
+            if (!a || a.tool!==b.tool || a.shell || b.shell || a.rotation || b.rotation ||
+                a.syms!==b.syms || a.origin.x!==b.origin.x || a.origin.y!==b.origin.y || a.origin.z!==b.origin.z) return;
+            const overwrite=a.tool==='paint' ? (a.action===b.action && (a.action==='replace' || a.action==='material')) :
+                a.tool==='brush' && a.add && b.add && a.repaint && b.repaint;
+            if (overwrite) a.next=stampGeometry(b);
+        }
+        function* wideBrushSteps(work) {
+            while (work.open || work.head<work.stamps.length) {
+                if (work.head===work.stamps.length) { yield; continue; }
+                yield* renderStamp(work.stamps[work.head]);
+                work.stamps[work.head++]=null;
+                if (work.head===work.stamps.length) { work.head=0; work.stamps.length=0; }
+                else if (work.head>=256 && work.head*2>=work.stamps.length) {
+                    work.stamps=work.stamps.slice(work.head); work.head=0;
                 }
             }
-            leftMenuNeedsUpdate = true;
+        }
+        function brushWork(history,tracker,marked=null) {
+            return {history,tracker,marked,stamps:[],head:0,open:true};
+        }
+        function queueBrushPress(job) {
+            if (job.inputBrush.open) return;
+            const work=brushWork(new StrokeBuffer(),new Map());
+            job.brushQueue.push(work);
+            job.inputBrush=work;
+        }
+        function nextBrushStroke(job) {
+            if (!job.brushQueue.length) return false;
+            job.brush.tracker.clear();
+            strokeCoverage.clear(); paintVoxelTimeMap.clear();
+            const work=job.brushQueue.shift();
+            job.brush=work; job.history=work.history; job.iterator=wideBrushSteps(work);
+            job.paint=work.stamps[0]?.add ?? true;
+            job.nextFlush=0;
+            return true;
+        }
+        function closeWideBrush(seal=true) {
+            const work=formJob?.inputBrush;
+            if (work && seal) formJob.brushSealed=true;
+            if (!work || !work.open) return;
+            work.open=false;
+            isDrawing=isErasing=lockCtx.active=false;
+            lastPaintedPos.set(Infinity,Infinity,Infinity);
+            lastErasedPos.set(Infinity,Infinity,Infinity);
+        }
+        function releaseBrushHand(controller) {
+            if (controller===xrRight) { isDrawing=false;lastPaintedPos.set(Infinity,Infinity,Infinity); }
+            if (controller===xrLeft) { isErasing=false;lastErasedPos.set(Infinity,Infinity,Infinity); }
+            if (!isDrawing && !isErasing) closeWideBrush(false);
         }
 
-        function placePaintVoxels(pos, actionOverride = paintAction) {
-            const profile = strokeSettings.paint, r = profile.size - 1;
-            const cx = Math.round(pos.x / VOXEL_SIZE), cy = Math.round(pos.y / VOXEL_SIZE), cz = Math.round(pos.z / VOXEL_SIZE);
-            const colorAt = stampColor(cx,cy,cz,r,activeMatSlot), mat = matTypes[activeMatSlot];
-            visitBrushRows(getBrushKernel(profile.shape === 'sphere',r),cx,cy,cz,
-                profile.volume === 'shell' && r > 0 ? 'surface' : 'all','all',
-                (x,y,z) => recolorVoxelSet(x,y,z,colorAt(x,y,z),mat,actionOverride));
+        function submitBrushStamps(stamps) {
+            if (!stamps.length) return;
+            let work=formJob?.inputBrush;
+            const heavy=s=>s.size>20 || (s.size>=8 && s.syms.length>16) ||
+                (s.tool==='brush' && !s.rotation && s.size>=12 &&
+                    s.size**3*s.syms.length*Math.min(stamps.length,4)>=15000);
+            if (!work && currentStrokeChanges && stamps.some(heavy)) {
+                const job=newFormJob(studioTools.find(t=>t.id===stamps[0].tool).name,'build',currentStrokeChanges);
+                job.paint=stamps[0].add;
+                job.nextFlush=0;
+                work=brushWork(currentStrokeChanges,currentStrokeVoxelTracker,lastMarkedBrush);
+                job.inputBrush=job.brush=work; job.brushQueue=[];
+                job.iterator=wideBrushSteps(work);
+                currentStrokeChanges=currentStrokeVoxelTracker=null;
+            }
+            if (formJob && (!work?.open || formJob.phase!=='build')) return;
+            let previous=work?.stamps.at(-1);
+            for (const s of stamps) {
+                linkBrushStamps(previous,s);
+                if (s.tool==='brush' && !s.rotation && (s.shell || !s.add || !s.repaint)) {
+                    s.previous=work ? work.marked : lastMarkedBrush;
+                    if (work) work.marked=stampGeometry(s);
+                    else lastMarkedBrush=stampGeometry(s);
+                }
+                if (work) {
+                    const items=work.stamps;
+                    // A stationary spray may have one pending pass while the current
+                    // pass finishes. Do not accumulate seconds of spray after release.
+                    if (s.tool==='sculpt' && items.length-work.head>=2 && previous?.tool==='sculpt' &&
+                        previous.add===s.add && previous.cx===s.cx && previous.cy===s.cy && previous.cz===s.cz &&
+                        previous.r===s.r) items[items.length-1]=s;
+                    else items.push(s);
+                }
+                previous=s;
+            }
+            if (!work) for (const s of stamps) {
+                const iter=renderStamp(s);
+                while (!iter.next().done) { /* small stamps finish in the current input update */ }
+            }
         }
+        function acceptBrushStamp(s) {
+            if (brushPath) brushPath.push(s);
+            else submitBrushStamps([s]);
+        }
+        function placeBrushVoxels(pos,isP,size=strokeSettings.brush.size,quat=null) {
+            acceptBrushStamp(brushStamp(pos,size,'brush',isP,null,quat));
+        }
+        function placePaintVoxels(pos,action=paintAction) {
+            acceptBrushStamp(brushStamp(pos,strokeSettings.paint.size,'paint',true,action,null));
+        }
+        function executeSculpt(pos,isP,size=sculptSize) {
+            acceptBrushStamp(brushStamp(pos,size,'sculpt',isP,null,null));
+        }
+        function drawBrushPath(collect,args) {
+            const stamps=[];
+            brushPath=stamps;
+            try { collect(...args); }
+            finally { brushPath=null; }
+            submitBrushStamps(stamps);
+        }
+        function drawLineVoxels(...args) { drawBrushPath(sampleBrushLine,args); }
+        function drawPaintLineVoxels(...args) { drawBrushPath(samplePaintLine,args); }
 
-        function drawLineVoxels(start, end, isP, startSize = strokeSettings.brush.size, endSize = strokeSettings.brush.size, startQuat = null, endQuat = null) {
+        function sampleBrushLine(start, end, isP, startSize = strokeSettings.brush.size, endSize = strokeSettings.brush.size, startQuat = null, endQuat = null) {
             const dist = start.distanceTo(end);
             const steps = Math.min(600, Math.max(1, Math.ceil(dist / (VOXEL_SIZE * 0.25)))); 
             let lastGx = Math.round(start.x / VOXEL_SIZE);
@@ -6951,7 +7278,7 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        function drawPaintLineVoxels(start, end, actionOverride = paintAction) {
+        function samplePaintLine(start, end, actionOverride = paintAction) {
             const dist=start.distanceTo(end), steps=Math.min(600, Math.max(1, Math.ceil(dist/(VOXEL_SIZE*0.25)))); let lastGx=Infinity, lastGy=Infinity, lastGz=Infinity;
             for (let i=0; i<=steps; i++) { tempPos.lerpVectors(start, end, i/steps); const gx=Math.round(tempPos.x/VOXEL_SIZE), gy=Math.round(tempPos.y/VOXEL_SIZE), gz=Math.round(tempPos.z/VOXEL_SIZE); if(gx!==lastGx||gy!==lastGy||gz!==lastGz){ placePaintVoxels(tempPos, actionOverride); lastGx=gx; lastGy=gy; lastGz=gz; } }
         }
@@ -7600,11 +7927,12 @@ if (cy >= 60 && cy <= 90) {
                 throw new RangeError('Solid fill exceeds 268,435,456 additional voxels. Use sections or an open form.');
         }
 
-        function formInk(slot, lo, hi) {
+        function formInk(slot, lo, hi, floating=false) {
             const mode = colorModes[slot], bits = (matTypes[slot] + 1) << 24;
             const a = slotColors[slot][0].clone(), b = slotColors[slot][1].clone(), mix = a.clone();
-            if (mode === 'shift') return {fixed: bits | voxelRGB(mix.lerp(b, shiftProgress))};
-            if (mode === 'solid') return {fixed: bits | voxelRGB(slot === activeMatSlot && activeColorSubSlot === 1 ? b : a)};
+            const packed=color=>floating ? color : bits | voxelRGB(color);
+            if (mode === 'shift') return {fixed: packed(mix.lerp(b,shiftProgress))};
+            if (mode === 'solid') return {fixed: packed(slot === activeMatSlot && activeColorSubSlot === 1 ? b : a)};
             let sample;
             if (mode === 'grad_h' || mode === 'grad_v') {
                 const d = new THREE.Vector3(mode === 'grad_h' ? 1 : 0, mode === 'grad_v' ? 1 : 0, 0).applyQuaternion(currentGradientQuat);
@@ -7620,8 +7948,8 @@ if (cy >= 60 && cy <= 90) {
             } else if (mode === 'stone') {
                 const type=stoneTypes[slot], scale=stoneScales[slot], detail=stoneDetails[slot], style=stoneStyles[slot];
                 sample = (x,y,z) => stoneSample(x,y,z,type,scale,detail,style);
-            } else return {fixed: bits | voxelRGB(a)};
-            return {fixed: null, at: (x,y,z) => bits | voxelRGB(mix.copy(a).lerp(b, sample(x,y,z)))};
+            } else return {fixed: packed(a)};
+            return {fixed:null, at:(x,y,z)=>packed(mix.copy(a).lerp(b,sample(x,y,z)))};
         }
 
         function prepareFormWriter(f, lo, hi) {
@@ -7772,19 +8100,26 @@ if (cy >= 60 && cy <= 90) {
 
         function sphereForm(f,b) {
             const {lo,hi}=b, c=hi.map((n,i)=>(lo[i]+n)/2), r=hi.map((n,i)=>(n-lo[i])/2);
-            const inv=r.map(a=>a ? 1/(a*a) : 0);
+            // The nearest layer is zero on each normalized axis; the end layer is one.
+            // Even spans have two equally near center cells. One/two-cell axes stay drawable.
+            const nearest2=r.map(a=>Number.isInteger(a) ? 0 : .25);
+            const denom=r.map((a,i)=>a*a-nearest2[i]);
+            const tolerance=1+8*Number.EPSILON;
+            function axisTerm(i,n) {
+                const d=n-c[i];
+                return denom[i] ? (d*d-nearest2[i])/denom[i] : 0;
+            }
             const solid=sphereMode==='solid', clear=f.paint && clearInterior;
             prepareFormWriter(f,lo,hi);
             if (solid) checkDenseForm(f,c.reduce((n,v,i)=>n*Math.max(0,Math.floor(v+r[i]/2)-Math.ceil(v-r[i]/2)+1),1));
             function farZ(x,y) {
                 if (x<lo[0] || x>hi[0] || y<lo[1] || y>hi[1]) return -Infinity;
-                const dx=x-c[0], dy=y-c[1], xy=dx*dx*inv[0]+dy*dy*inv[1];
-                if (xy>1.05) return -Infinity;
-                if (!inv[2]) return hi[2];
-                // Check the two integer neighbours with v4.17's exact predicate at a rounding boundary.
-                let z=Math.min(hi[2],Math.floor(c[2]+Math.sqrt((1.05-xy)/inv[2])));
-                if (z<hi[2] && xy+(z+1-c[2])**2*inv[2]<=1.05) z++;
-                if (xy+(z-c[2])**2*inv[2]>1.05) z--;
+                const xy=axisTerm(0,x)+axisTerm(1,y);
+                if (xy>tolerance) return -Infinity;
+                if (!denom[2]) return hi[2];
+                let z=Math.min(hi[2],Math.floor(c[2]+Math.sqrt(nearest2[2]+denom[2]*Math.max(0,1-xy))));
+                if (z<hi[2] && xy+axisTerm(2,z+1)<=tolerance) z++;
+                if (xy+axisTerm(2,z)>tolerance) z--;
                 return z>=c[2] ? z : -Infinity;
             }
             return (function*(){
@@ -8365,6 +8700,11 @@ if (cy >= 60 && cy <= 90) {
             formStatusTexture.needsUpdate=true;
         }
         function finishForm(job,message='') {
+            if (job.brush) {
+                job.brush.tracker?.clear();
+                strokeCoverage.clear(); lastMarkedBrush=null; paintVoxelTimeMap.clear();
+                if (!job.history.count) spareStrokeBuffer=job.history;
+            }
             formJob=null;
             if (message) formNoticeUntil=performance.now()+7000;
             else formNoticeUntil=0;
@@ -8373,9 +8713,21 @@ if (cy >= 60 && cy <= 90) {
             flushDirtyChunks();
             job.resolve();
         }
-        function cancelForm(message='Shape cancelled') {
+        function cancelForm(message) {
             const job=formJob;
             if (!job || job.phase!=='build') return;
+            if (job.brush && job.brushQueue.length && message===undefined) {
+                // The most recent gesture has not written anything yet.
+                closeWideBrush(false);
+                job.brushQueue.pop();
+                job.inputBrush=job.brushQueue.at(-1) || job.brush;
+                formStatus('Brush stroke cancelled');
+                return;
+            }
+            if (message===undefined) message=job.brush ? 'Brush stroke cancelled' : 'Shape cancelled';
+            if (job.brush) {
+                closeWideBrush(); job.brush.stamps.length=0; job.brushQueue.length=0;
+            }
             job.iterator=null;
             if (!job.history.count) { finishForm(job,message); return; }
             job.phase='rollback';job.result=message;job.replayed=0;
@@ -8408,7 +8760,7 @@ if (cy >= 60 && cy <= 90) {
             } catch (error) { cancelForm(error.message); }
         }
         function replayForm(history,undo) {
-            const job=newFormJob('shape',undo ? 'undo' : 'redo',history);
+            const job=newFormJob(history instanceof StrokeBuffer ? 'stroke' : 'shape',undo ? 'undo' : 'redo',history);
             job.iterator=history.replaySteps(undo,job);
         }
         function pumpForm() {
@@ -8417,11 +8769,12 @@ if (cy >= 60 && cy <= 90) {
                 if (formNoticeUntil && now>=formNoticeUntil) { formNoticeUntil=0; formStatus(); }
                 return;
             }
+            if (job.brush?.open && !job.brush.stamps.length) return;
             const deadline=now+(renderer.xr.isPresenting ? 3 : 8);
             const old=currentStrokeChanges, tracker=currentStrokeVoxelTracker;
             try {
                 currentStrokeChanges=job.phase==='build' ? job.history : null;
-                currentStrokeVoxelTracker=null;
+                currentStrokeVoxelTracker=job.brush?.tracker || null;
                 do {
                     if (job.iterator.next().done) {
                         if (job.phase==='build' && job.history.count) {
@@ -8430,8 +8783,10 @@ if (cy >= 60 && cy <= 90) {
                             redoStack.length=0;
                         } else if (job.phase==='undo') { undoStack.pop(); redoStack.push(job.history); }
                         else if (job.phase==='redo') { redoStack.pop(); undoStack.push(job.history); }
+                        if (job.brush && job.phase==='build' && nextBrushStroke(job)) return;
                         finishForm(job,job.result); return;
                     }
+                    if (job.brush?.open && !job.brush.stamps.length) break;
                 } while (performance.now()<deadline);
                 if (now>=job.nextStatus) {
                     const count=(job.phase==='build' ? job.history.count : job.replayed).toLocaleString();
@@ -9150,7 +9505,7 @@ if (cy >= 60 && cy <= 90) {
             if (softStroke) { softStroke.finished.then(performUndo); return; }
             if (hasSelection) cancelSelection();
             if (undoStack.length === 0) return;
-            if (undoStack[undoStack.length-1] instanceof FormHistory) { replayForm(undoStack[undoStack.length-1],true); return; }
+            if (undoStack[undoStack.length-1] instanceof FormHistory || undoStack[undoStack.length-1].count>65536) { replayForm(undoStack[undoStack.length-1],true); return; }
             const step = undoStack.pop();
             redoStack.push(step); 
             
@@ -9170,7 +9525,7 @@ if (cy >= 60 && cy <= 90) {
             if (softStroke) { softStroke.finished.then(performRedo); return; }
             if (hasSelection) cancelSelection();
             if (redoStack.length === 0) return;
-            if (redoStack[redoStack.length-1] instanceof FormHistory) { replayForm(redoStack[redoStack.length-1],false); return; }
+            if (redoStack[redoStack.length-1] instanceof FormHistory || redoStack[redoStack.length-1].count>65536) { replayForm(redoStack[redoStack.length-1],false); return; }
             const step = redoStack.pop();
             undoStack.push(step); 
             
@@ -9188,12 +9543,12 @@ if (cy >= 60 && cy <= 90) {
 
 
         function onSelectStart(event) {
-            if (formJob || ((isDrawing || isErasing) && studioTools.some(t=>t.id===activeTool && t.kind==='Shape'))) {
+            if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
+            const liveBrush=!!formJob?.brush && formJob.phase==='build' && !formJob.brushSealed;
+            if ((formJob && !liveBrush) || ((isDrawing || isErasing) && studioTools.some(t=>t.id===activeTool && t.kind==='Shape'))) {
                 if (formJob || (this===xrRight ? !isDrawing : !isErasing)) blockedFormPresses.add(this);
                 return;
             }
-            // Completely bypass native select events when analog pressure is driving the brush or sculpt
-            if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
             
             if (this === xrRight && softRightPress) return;
             if (this === xrLeft) {
@@ -9235,17 +9590,21 @@ if (cy >= 60 && cy <= 90) {
             }
 
             menuClickActive = false; // Reset on every press
-            if (spareStrokeBuffer) {
-                spareStrokeBuffer.reset();
-                currentStrokeChanges = spareStrokeBuffer;
-                spareStrokeBuffer = null;
-            } else {
-                currentStrokeChanges = new StrokeBuffer();
+            // Both hands can feed one large stroke. Menu presses share the same
+            // routing without clearing the active stroke's history or coverage.
+            if (!liveBrush) {
+                if (spareStrokeBuffer) {
+                    spareStrokeBuffer.reset();
+                    currentStrokeChanges = spareStrokeBuffer;
+                    spareStrokeBuffer = null;
+                } else {
+                    currentStrokeChanges = new StrokeBuffer();
+                }
+                sharedStrokeVoxelTracker.clear();
+                currentStrokeVoxelTracker = sharedStrokeVoxelTracker;
+                strokeCoverage.clear(); lastMarkedBrush=null;
+                paintVoxelTimeMap.clear();
             }
-            sharedStrokeVoxelTracker.clear();
-            currentStrokeVoxelTracker = sharedStrokeVoxelTracker;
-            strokeCoverage.clear();
-            paintVoxelTimeMap.clear();
             if (this === xrRight) {  
                 if (leftMenuHovered && leftMenuMesh.visible) {
                     menuClickActive = true;
@@ -9272,6 +9631,7 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
 
+            if (liveBrush && (this===xrLeft || !isDropperActive)) queueBrushPress(formJob);
             const startTarget = (this === xrRight) ? rightTargetLocal : leftTargetLocal;
             lockCtx.startG.x = Math.round(startTarget.x / VOXEL_SIZE);
             lockCtx.startG.y = Math.round(startTarget.y / VOXEL_SIZE);
@@ -9413,6 +9773,18 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function onSelectEnd(event) {
+            if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
+            if (formJob?.brush) {
+                if (this===xrLeft && leftUtilityPress) {
+                    leftUtilityPress=lineAnchorHeld=false; leftMenuNeedsUpdate=true; return;
+                }
+                if (this===xrRight && menuClickActive) {
+                    menuClickActive=false; activeSliderDrag=null;
+                    if (isColorPicking) { isColorPicking=isPaletteMagnified=false; updateColorMenuTexture(); }
+                    return;
+                }
+                if (formJob.inputBrush.open) { releaseBrushHand(this); return; }
+            }
             if (blockedFormPresses.delete(this) || formJob) return;
             if (this===xrRight && softRightPress) {
                 softRightPress=false;
@@ -9420,14 +9792,10 @@ if (cy >= 60 && cy <= 90) {
                 return;
             }
             if (this === xrLeft && leftUtilityPress) {
-                // In pressure mode the analog release owns the gesture.
-                if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
                 leftUtilityPress = lineAnchorHeld = false;
                 leftMenuNeedsUpdate = true;
                 return;
             }
-            // Completely bypass native select events when analog pressure is driving the brush or sculpt
-            if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
 
             if (this === xrLeft && !isErasing && activeTool === 'line') return;
             // Commit logic moved to bottom of function
@@ -9491,7 +9859,7 @@ if (cy >= 60 && cy <= 90) {
             currentStrokeChanges = null;
             sharedStrokeVoxelTracker.clear();
             currentStrokeVoxelTracker = null;
-            strokeCoverage.clear();
+            strokeCoverage.clear(); lastMarkedBrush=null;
             paintVoxelTimeMap.clear();
         }
 
@@ -9500,6 +9868,7 @@ if (cy >= 60 && cy <= 90) {
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
                 blockedFormPresses.delete(controller);
+                if (formJob?.inputBrush?.open) releaseBrushHand(controller);
                 if (controller===xrRight) {
                     endRelaxStroke();
                     if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -9522,6 +9891,7 @@ if (cy >= 60 && cy <= 90) {
         }
         renderer.xr.addEventListener('sessionend', () => {
             blockedFormPresses.clear();
+            closeWideBrush();
             endRelaxStroke();
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
             softRightPress=softGuides.visible=false;
@@ -10091,7 +10461,7 @@ if (cy >= 60 && cy <= 90) {
             if (relaxStroke) pumpRelaxStroke();
             if (softStroke?.phase!=='apply' && !relaxStroke?.applying && (!formJob || hudTime>=formJob.nextFlush)) {
                 flushDirtyChunks();
-                if (formJob) formJob.nextFlush=hudTime+300;
+                if (formJob) formJob.nextFlush=hudTime+(formJob.brush ? 45 : 300);
             }
             updateSurfaceDisplay(performance.now());
             renderer.render(scene, camera);
