@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.21
+    VoxTrotBravo v4.22
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.21</title>
+    <title>VoxTrotBravo v4.22</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -58,16 +58,16 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.21</h2>
+        <h2>VoxTrotBravo v4.22</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.21</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.22</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
-                <div class="command"><b>A · Right</b><span>Current tool settings / rotate</span></div>
+                <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
                 <div class="command"><b>B · Right</b><span>Material and color controls</span></div>
                 <div class="command"><b>X · Left</b><span>Tool index · press X once to end an active Point Sheet</span></div>
                 <div class="command"><b>Y · Left</b><span>Studio / symmetry / arrays / files</span></div>
@@ -79,7 +79,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         </div>
     </section>
     <section id="workspace-status" class="glass-surface" aria-label="Project statistics"><div class="status-heading"><span>LIVE WORKSPACE</span><span id="hud-current-tool">BRUSH</span></div><div class="status-value" id="hud-voxels">0</div><div class="status-detail"><span>VOXELS</span><span id="hud-perf">READY</span></div><div id="form-status" hidden><output id="form-message" aria-live="polite"></output> <button id="cancel-form" type="button">Cancel</button></div></section>
-    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><p class="drawer-note">In VR: X to choose, A for options, B for materials, Y for global controls. Recently used tools are accessible from EDIT.</p><div class="section-label">Rotation snapping</div><div id="desktop-snap-controls" class="snap-control"><button data-rot-snap="1" class="active">1°</button><button data-rot-snap="5">5°</button><button data-rot-snap="15">15°</button></div></aside>
+    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><div id="desktop-form-options" hidden><div class="section-label">Form placement</div><div class="snap-control"><button type="button" data-form-mode="one">1 hand</button><button type="button" data-form-mode="two">2 hands</button><button type="button" data-form-mode="tilt">Wrist tilt</button></div></div><p class="drawer-note">In VR: X to choose, A for options, B for materials, Y for global controls. Recently used tools are accessible from EDIT.</p><div class="section-label">Rotation snapping</div><div id="desktop-snap-controls" class="snap-control"><button data-rot-snap="1" class="active">1°</button><button data-rot-snap="5">5°</button><button data-rot-snap="15">15°</button></div></aside>
     <div id="file-controls-overlay" class="glass-surface" role="toolbar" aria-label="Project file controls">
         <span class="dock-mark">PROJECT</span>
         <button id="save-button-overlay" class="overlay-action-btn">Save .VTB</button>
@@ -377,6 +377,21 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let extrudeColorMode = 'palette'; 
         let extrudeAdjoiningFilter = 'all'; 
         let extrudeVolumeMode = 'solid'; // New: 'solid' or 'hollow'
+        const formPlacement=Object.fromEntries(studioTools.filter(t=>t.kind==='Shape')
+            .map(t=>[t.id,{twoHand:false,tilt:false}]));
+        function restoreFormPlacement(saved) {
+            for (const [id,options] of Object.entries(formPlacement)) {
+                options.twoHand=saved?.[id]?.twoHand===true;
+                options.tilt=saved?.[id]?.tilt===true;
+            }
+        }
+        function changeFormPlacement(option) {
+            const settings=formPlacement[activeTool];
+            if (!settings || formGesture) return;
+            if (option==='tilt') settings.tilt=!settings.tilt;
+            else settings.twoHand=option==='two';
+            clearFormPreview(); leftMenuNeedsUpdate=true; syncDesktopToolButtons();
+        }
         const brushLimits = {brush:64, paint:128, sculpt:96};
         const strokeSettings = Object.fromEntries(['brush', 'line', 'paint'].map(id =>
             [id, {size: 1, shape: 'cube', volume: 'shell'}]));
@@ -747,12 +762,6 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 
         let isPreviewingBox = false;
         let isPreviewingExtrude = false;
-        let isPreviewingSphere = false;
-        let isPreviewingCylinder = false;
-        let isPreviewingTorus = false;
-        let isPreviewingPlane = false;
-        let isPreviewingTriangle = false;
-        let isPreviewingIcosahedron = false;
         let isPreviewingLineLeft = false;
         let isPreviewingLineRight = false;
 
@@ -2059,15 +2068,26 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         function rebuildTorusPreviewGeo() {
             const tubeR = THREE.MathUtils.clamp(torusTubePct / 100, 0.08, 0.5) * 0.5;
             const majR = 0.5 - tubeR;
-            const tubularSegments = torusSides >= 3 ? torusSides : 28;
-            const arcRad = THREE.MathUtils.degToRad(torusSweep);
-            const newGeo = new THREE.TorusGeometry(majR, tubeR, 12, tubularSegments, arcRad);
-            newGeo.scale(1, 1, 0.5 / Math.max(0.01, tubeR));
-            if (torusPreviewMesh.geometry) torusPreviewMesh.geometry.dispose();
-            torusPreviewMesh.geometry = newGeo;
-            if (proxyMap.has(torusPreviewMesh)) {
-                proxyMap.get(torusPreviewMesh).forEach(m => m.geometry = newGeo);
+            const sweep=THREE.MathUtils.degToRad(torusSweep),sides=torusSides>=3 ? torusSides : 0;
+            const step=sides ? 2*Math.PI/sides : 0, angles=[0];
+            if (sides) for (let p=step/2;p<sweep-1e-9;p+=step) angles.push(p);
+            else {
+                const count=Math.max(2,Math.ceil(sweep/(Math.PI/24)));
+                for (let i=1;i<count;i++) angles.push(sweep*i/count);
             }
+            angles.push(sweep);
+            const segments=angles.length-1,geometry=new THREE.TorusGeometry(majR,tubeR,12,segments,sweep);
+            const pos=geometry.attributes.position;
+            for (let j=0;j<=12;j++) {
+                const tube=2*Math.PI*j/12;
+                for (let i=0;i<=segments;i++) {
+                    const phi=angles[i], facet=sides ? Math.cos(phi-Math.round(phi/step)*step) : 1;
+                    const radius=(majR+tubeR*Math.cos(tube))/facet;
+                    pos.setXYZ(j*(segments+1)+i,radius*Math.cos(phi),radius*Math.sin(phi),.5*Math.sin(tube));
+                }
+            }
+            geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+            replaceFormPreviewGeometry(torusPreviewMesh,geometry);
         }
         rebuildTorusPreviewGeo();
 
@@ -2436,6 +2456,10 @@ function updatePreviews() {
                     proxy.scale.copy(baseMesh.scale);
                     proxy.scale.x *= sym.sx; proxy.scale.y *= sym.sy; proxy.scale.z *= sym.sz;
                     proxy.quaternion.copy(baseMesh.quaternion);
+                    if (formPreviewMeshes.has(baseMesh)) {
+                        const q=baseMesh.quaternion;
+                        proxy.quaternion.set(q.x*sym.sy*sym.sz,q.y*sym.sx*sym.sz,q.z*sym.sx*sym.sy,q.w);
+                    }
                     if (rotAngle !== 0) {
                         tempQuat.setFromAxisAngle(tempPos.set(0, 1, 0), rotAngle);
                         proxy.quaternion.premultiply(tempQuat);
@@ -2452,6 +2476,10 @@ function updatePreviews() {
                     proxy.scale.copy(baseMesh.scale);
                     proxy.scale.x *= sym.sx; proxy.scale.y *= sym.sy; proxy.scale.z *= sym.sz;
                     proxy.quaternion.copy(baseMesh.quaternion);
+                    if (formPreviewMeshes.has(baseMesh)) {
+                        const q=baseMesh.quaternion;
+                        proxy.quaternion.set(q.x*sym.sy*sym.sz,q.y*sym.sx*sym.sz,q.z*sym.sx*sym.sy,q.w);
+                    }
                     if (rotAngle !== 0) {
                         tempQuat.setFromAxisAngle(tempPos.set(0, 1, 0), rotAngle);
                         proxy.quaternion.premultiply(tempQuat);
@@ -2639,161 +2667,62 @@ function updatePlanePreview(start, end, isPainting) {
             if (isPainting) spherePreviewMesh.material.color.copy(slotColors[0][0]); else spherePreviewMesh.material.color.setHex(0xff0055);
         }
 
-        function updateCylinderPreview(start, end, isPainting) {
-            let s = start, e = end;
-            if (drawFromCenter) {
-                tempPos.copy(end).sub(start);
-                s = tempStart.copy(start).sub(tempPos);
-                e = end;
+        const xFormAxisRotation=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,1,1).normalize(),2*Math.PI/3);
+        function replaceFormPreviewGeometry(mesh,geometry) {
+            mesh.geometry.dispose(); mesh.geometry=geometry;
+            for (const proxy of proxyMap.get(mesh)||[]) proxy.geometry=geometry;
+        }
+        function updateAxialPreview(start,end,paint) {
+            const ring=activeTool==='torus',cone=activeTool==='triangle';
+            const mesh=ring ? torusPreviewMesh : cone ? conePreviewMesh : cylinderPreviewMesh;
+            const axis=ring ? torusAxis : cone ? triangleAxis : cylinderAxis;
+            const first=drawFromCenter ? tempStart.copy(start).multiplyScalar(2).sub(end) : start;
+            const dx=Math.abs(end.x-first.x)+VOXEL_SIZE,dy=Math.abs(end.y-first.y)+VOXEL_SIZE,dz=Math.abs(end.z-first.z)+VOXEL_SIZE;
+            const coordinate=axis.toLowerCase(),sign=cone && end[coordinate]<first[coordinate] ? -1 : 1;
+            if(!ring) {
+                const sides=cone ? (triangleType==='cone' ? 0 : triangleType==='tetra' ? 3 : pyramidLegs) : cylinderSides;
+                const cap=cone ? triangleMode==='solid' || triangleCap : cylinderMode==='solid' || cylinderCap;
+                const key=sides+'-'+cap;
+                if(mesh.userData.profileKey!==key) {
+                    const half=sides>=3 ? Math.PI/sides : 0,r=.5/Math.cos(half);
+                    // The voxel profiles measure to polygon faces. Their corners are half a sector from +U.
+                    const geometry=new THREE.CylinderGeometry(cone ? 0 : r,r,1,sides>=3 ? sides : 48,1,!cap,Math.PI/2+half);
+                    geometry.rotateX(Math.PI/2);
+                    replaceFormPreviewGeometry(mesh,geometry); mesh.userData.profileKey=key;
+                }
             }
-            cylinderPreviewMesh.visible = true;
-            cylinderPreviewMesh.position.copy(s).add(e).multiplyScalar(0.5);
-            const dx = Math.abs(e.x - s.x) + VOXEL_SIZE;
-            const dy = Math.abs(e.y - s.y) + VOXEL_SIZE;
-            const dz = Math.abs(e.z - s.z) + VOXEL_SIZE;
-
-            if (cylinderAxis === 'X') {
-                cylinderPreviewMesh.scale.set(dy, dx, dz);
-                cylinderPreviewMesh.rotation.set(0, 0, Math.PI/2);
-            } else if (cylinderAxis === 'Z') {
-                cylinderPreviewMesh.scale.set(dx, dz, dy);
-                cylinderPreviewMesh.rotation.set(Math.PI/2, 0, 0);
-            } else {
-                cylinderPreviewMesh.scale.set(dx, dy, dz);
-                cylinderPreviewMesh.rotation.set(0, 0, 0);
-            }
-            cylinderPreviewMesh.updateMatrix();
-            cylinderPreviewMesh.material.color.setHex(isPainting ? 0x4facfe : 0xff0055);
+            // Canonical preview coordinates are (radial U, radial V, axial W).
+            if(axis==='X') { mesh.scale.set(dy,dz,sign*dx); mesh.quaternion.copy(xFormAxisRotation); }
+            else if(axis==='Y') { mesh.scale.set(dx,dz,-sign*dy); mesh.rotation.set(Math.PI/2,0,0); }
+            else { mesh.scale.set(dx,dy,sign*dz); mesh.quaternion.identity(); }
+            mesh.position.addVectors(first,end).multiplyScalar(.5);
+            mesh.visible=true; mesh.updateMatrix(); mesh.material.color.setHex(paint ? 0x4facfe : 0xff0055);
         }
 
-        // Axis X needs the cyclic mapping: local X -> Y, Y -> Z, Z -> X.
-        // A simple Y-axis quarter-turn swaps the ring radii and rotates an open arch incorrectly.
-        const torusXAxisPreviewRotation = new THREE.Quaternion().setFromAxisAngle(
-            new THREE.Vector3(1, 1, 1).normalize(), 2 * Math.PI / 3
-        );
-
-        function updateTorusPreview(start, end, isPainting) {
-            let s = start, e = end;
-            if (drawFromCenter) {
-                tempPos.copy(end).sub(start);
-                s = tempStart.copy(start).sub(tempPos);
-                e = end;
+        function updateIcosahedronPreview(start,end,paint) {
+            const bounds=formBounds(start,end,drawFromCenter,icosahedronLock,false);
+            const t=platonicTopology(platonicType,icosahedronDivs);
+            if (polyPreviewMesh.userData.topology!==t) {
+                const positions=[],seen=new Set();
+                for (const [a,b] of t.edges) {
+                    const key=Math.min(a,b)*t.verts.length+Math.max(a,b);
+                    if (seen.has(key)) continue;
+                    seen.add(key);
+                    for (const i of [a,b]) positions.push(t.verts[i].x,t.verts[i].y,t.verts[i].z);
+                }
+                const geometry=new THREE.BufferGeometry();
+                geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+                geometry.computeBoundingSphere();
+                replaceFormPreviewGeometry(polyPreviewMesh,geometry);
+                polyPreviewMesh.userData.topology=t;
             }
-            torusPreviewMesh.visible = true;
-            torusPreviewMesh.position.copy(s).add(e).multiplyScalar(0.5);
-            const dx = Math.abs(e.x - s.x) + VOXEL_SIZE;
-            const dy = Math.abs(e.y - s.y) + VOXEL_SIZE;
-            const dz = Math.abs(e.z - s.z) + VOXEL_SIZE;
-
-            if (torusAxis === 'X') {
-                torusPreviewMesh.scale.set(dy, dz, dx);
-                torusPreviewMesh.quaternion.copy(torusXAxisPreviewRotation);
-            } else if (torusAxis === 'Y') {
-                torusPreviewMesh.scale.set(dx, dz, dy);
-                torusPreviewMesh.rotation.set(Math.PI / 2, 0, 0);
-            } else {
-                torusPreviewMesh.scale.set(dx, dy, dz);
-                torusPreviewMesh.rotation.set(0, 0, 0);
-            }
-            torusPreviewMesh.updateMatrix();
-            torusPreviewMesh.material.color.setHex(isPainting ? 0x4facfe : 0xff0055);
+            const {lo,hi}=bounds;
+            polyPreviewMesh.position.set((hi[0]+lo[0])*.5*VOXEL_SIZE,(hi[1]+lo[1])*.5*VOXEL_SIZE,(hi[2]+lo[2])*.5*VOXEL_SIZE);
+            polyPreviewMesh.scale.set((hi[0]-lo[0])*.5*VOXEL_SIZE,(hi[1]-lo[1])*.5*VOXEL_SIZE,(hi[2]-lo[2])*.5*VOXEL_SIZE);
+            polyPreviewMesh.visible=true; polyPreviewMesh.updateMatrix();
+            polyPreviewMesh.material.color.setHex(paint ? 0x4facfe : 0xff0055);
         }
 
-      function updateTrianglePreview(start, end, isPainting) {
-    let s = start, e = end;
-    if (drawFromCenter) {
-        tempPos.copy(end).sub(start);
-        s = tempStart.copy(start).sub(tempPos);
-    }
-
-    conePreviewMesh.visible = true;
-    conePreviewMesh.position.copy(s).add(e).multiplyScalar(0.5);
-    
-    const dx = Math.abs(e.x - s.x) + VOXEL_SIZE;
-    const dy = Math.abs(e.y - s.y) + VOXEL_SIZE;
-    const dz = Math.abs(e.z - s.z) + VOXEL_SIZE;
-
-    // Standard Three.js Cone points towards +Y.
-    // We rotate it to point the tip towards the 'end' position.
-    if (triangleAxis === 'X') {
-        conePreviewMesh.scale.set(dy, dx, dz);
-        // Point towards +X if end > start, else point -X
-        conePreviewMesh.rotation.set(0, 0, (e.x > s.x) ? -Math.PI / 2 : Math.PI / 2);
-    } else if (triangleAxis === 'Z') {
-        conePreviewMesh.scale.set(dx, dz, dy);
-        // Point towards +Z if end > start, else point -Z
-        conePreviewMesh.rotation.set((e.z > s.z) ? Math.PI / 2 : -Math.PI / 2, 0, 0);
-    } else {
-        // Axis is Y
-        conePreviewMesh.scale.set(dx, dy, dz);
-        // Point towards +Y if end > start, else point -Y
-        conePreviewMesh.rotation.set((e.y > s.y) ? 0 : Math.PI, 0, 0);
-    }
-
-    conePreviewMesh.updateMatrix();
-    conePreviewMesh.material.color.setHex(isPainting ? 0x4facfe : 0xff0055);
-}
-
-        function updateIcosahedronPreview(start, end, isPainting) {
-            let s = start, e = end;
-            if (drawFromCenter) {
-                tempPos.copy(end).sub(start);
-                s = tempStart.copy(start).sub(tempPos);
-                e = end;
-            }
-            polyPreviewMesh.visible = true;
-            let rMX=Math.round(s.x/VOXEL_SIZE), rXX=Math.round(e.x/VOXEL_SIZE), 
-                rMY=Math.round(s.y/VOXEL_SIZE), rXY=Math.round(e.y/VOXEL_SIZE), 
-                rMZ=Math.round(s.z/VOXEL_SIZE), rXZ=Math.round(e.z/VOXEL_SIZE);
-            
-            if(icosahedronLock) {
-                const dx=Math.abs(rXX-rMX), dy=Math.abs(rXY-rMY), dz=Math.abs(rXZ-rMZ), max=Math.max(dx,dy,dz);
-                rXX=rMX+Math.sign(rXX-rMX||1)*max; rXY=rMY+Math.sign(rXY-rMY||1)*max; rXZ=rMZ+Math.sign(rXZ-rMZ||1)*max;
-            }
-            const minX=Math.min(rMX,rXX), maxX=Math.max(rMX,rXX), minY=Math.min(rMY,rXY), maxY=Math.max(rMY,rXY), minZ=Math.min(rMZ,rXZ), maxZ=Math.max(rMZ,rXZ);
-            const cX=(minX+maxX)/2*VOXEL_SIZE, cY=(minY+maxY)/2*VOXEL_SIZE, cZ=(minZ+maxZ)/2*VOXEL_SIZE;
-            const rX=(maxX-minX)/2*VOXEL_SIZE, rY=(maxY-minY)/2*VOXEL_SIZE, rZ=(maxZ-minZ)/2*VOXEL_SIZE;
-            
-            let verts=[], edges=[];
-            if(platonicType==='tetrahedron') {
-                verts=[new THREE.Vector3(1,1,1).normalize(),new THREE.Vector3(1,-1,-1).normalize(),new THREE.Vector3(-1,1,-1).normalize(),new THREE.Vector3(-1,-1,1).normalize()];
-                edges=[[0,1],[0,2],[0,3],[1,2],[2,3],[3,1]];
-            } else if(platonicType==='octahedron') {
-                verts=[new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)];
-                edges=[[0,2],[0,4],[0,3],[0,5],[1,2],[1,4],[1,3],[1,5],[2,4],[4,3],[3,5],[5,2]];
-            } else if(platonicType==='icosahedron') {
-                const t=(1+Math.sqrt(5))/2;
-                verts=[new THREE.Vector3(-1,t,0).normalize(),new THREE.Vector3(1,t,0).normalize(),new THREE.Vector3(-1,-t,0).normalize(),new THREE.Vector3(1,-t,0).normalize(),new THREE.Vector3(0,-1,t).normalize(),new THREE.Vector3(0,1,t).normalize(),new THREE.Vector3(0,-1,-t).normalize(),new THREE.Vector3(0,1,-t).normalize(),new THREE.Vector3(t,0,-1).normalize(),new THREE.Vector3(t,0,1).normalize(),new THREE.Vector3(-t,0,-1).normalize(),new THREE.Vector3(-t,0,1).normalize()];
-                edges=[[0,11],[0,5],[0,1],[0,7],[0,10],[11,5],[5,1],[1,7],[7,10],[10,11],[1,9],[5,9],[11,4],[5,4],[10,2],[11,2],[7,6],[10,6],[1,8],[7,8],[3,9],[3,4],[3,2],[3,6],[3,8],[9,8],[8,6],[6,2],[2,4],[4,9]];
-            } else { 
-                const phi=(1+Math.sqrt(5))/2, inv=1/phi;
-                verts=[new THREE.Vector3(1,1,1).normalize(),new THREE.Vector3(1,1,-1).normalize(),new THREE.Vector3(1,-1,1).normalize(),new THREE.Vector3(1,-1,-1).normalize(),new THREE.Vector3(-1,1,1).normalize(),new THREE.Vector3(-1,1,-1).normalize(),new THREE.Vector3(-1,-1,1).normalize(),new THREE.Vector3(-1,-1,-1).normalize(),new THREE.Vector3(0,inv,phi).normalize(),new THREE.Vector3(0,inv,-phi).normalize(),new THREE.Vector3(0,-inv,phi).normalize(),new THREE.Vector3(0,-inv,-phi).normalize(),new THREE.Vector3(inv,phi,0).normalize(),new THREE.Vector3(inv,-phi,0).normalize(),new THREE.Vector3(-inv,phi,0).normalize(),new THREE.Vector3(-inv,-phi,0).normalize(),new THREE.Vector3(phi,0,inv).normalize(),new THREE.Vector3(phi,0,-inv).normalize(),new THREE.Vector3(-phi,0,inv).normalize(),new THREE.Vector3(-phi,0,-inv).normalize()];
-                edges=[[0,12],[12,14],[14,4],[4,8],[8,0],[8,10],[10,2],[2,16],[16,0],[16,17],[17,1],[1,12],[1,9],[9,11],[11,3],[3,17],[14,5],[5,9],[2,13],[13,15],[15,6],[6,10],[3,13],[11,7],[7,15],[5,19],[19,18],[18,4],[18,6],[19,7]];
-            }
-            
-            const totalFloats = edges.length * 6;
-            let posAttr = polyPreviewMesh.geometry.getAttribute('position');
-            if (!posAttr || posAttr.array.length < totalFloats) {
-                posAttr = new THREE.BufferAttribute(new Float32Array(Math.max(totalFloats, 180)), 3);
-                posAttr.setUsage(THREE.DynamicDrawUsage);
-                polyPreviewMesh.geometry.setAttribute('position', posAttr);
-            }
-            const arr = posAttr.array;
-            let ptr = 0;
-            for (let i = 0; i < edges.length; i++) {
-                const v0 = verts[edges[i][0]], v1 = verts[edges[i][1]];
-                arr[ptr++] = v0.x * rX; arr[ptr++] = v0.y * rY; arr[ptr++] = v0.z * rZ;
-                arr[ptr++] = v1.x * rX; arr[ptr++] = v1.y * rY; arr[ptr++] = v1.z * rZ;
-            }
-            posAttr.clearUpdateRanges();
-            posAttr.addUpdateRange(0, ptr);
-            posAttr.needsUpdate = true;
-            polyPreviewMesh.geometry.setDrawRange(0, ptr / 3);
-            polyPreviewMesh.position.set(cX, cY, cZ); 
-            polyPreviewMesh.updateMatrix();
-            polyPreviewMesh.material.color.setHex(isPainting ? 0x4facfe : 0xff0055);
-        }
-        
         function updateLinePreviewMesh(startPos, endPos, isPainting) {
             const dist = startPos.distanceTo(endPos), steps = Math.min(600, Math.max(1, Math.ceil(dist / (VOXEL_SIZE * 0.25)))); 
             let instCount = 0; const r = lineRadius() - 1, rSq = (r + 0.1) * (r + 0.1); 
@@ -2951,6 +2880,7 @@ function updatePlanePreview(start, end, isPainting) {
             const half=s.inner+(s.falloff==='linear' ? .5 : s.curveMid)*(s.outer-s.inner);
             ctx.fillText((s.mode==='twist'?'Half turn at ':'Half pull at ')+Number(half.toFixed(2))+' vox',256,y+h+18);
         }
+        const formOptionsOffset=53, formOptionsScale=.89;
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
             const activeInfo=studioTools.find(item=>item.id===activeTool);
@@ -2959,7 +2889,19 @@ function updatePlanePreview(start, end, isPainting) {
             if (activeTool==='softSculpt') leftMenuCtx.fillText(activeSymmetries.length>SOFT_GUIDE_LIMIT ? 'RADII IN VOXELS   /   LARGE ARRAY GUIDES SAMPLED' : 'RADII IN VOXELS',256,503);
             else if (inPointSheet()) leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED   /   X: END SHEET' : 'L TRIGGER: PIN   /   X: END SHEET',256,503);
             else if (activeTool === 'line') leftMenuCtx.fillText(lineAnchorHeld ? 'LEFT END PINNED' : 'HOLD LEFT TRIGGER TO PIN START',256,503);
+            else if (formPlacement[activeTool]) {
+                const mode=formPlacement[activeTool];
+                const tip=mode.twoHand ? 'LEFT START / RIGHT END' : 'DRAG FROM START';
+                leftMenuCtx.fillText(tip+(mode.tilt ? '   ·   TURN TRIGGER WRIST TO TILT' : '   ·   R DRAW / L ERASE'),256,503);
+            }
             else if(!(activeTool==='select'&&hasSelection&&transformMode==='copy')) leftMenuCtx.fillText('X TO CHANGE TOOLS / B FOR COLORS',256,503);
+            const placement=formPlacement[activeTool];
+            if (placement) {
+                drawButton(leftMenuCtx,20,50,122,42,'1 HAND',!placement.twoHand);
+                drawButton(leftMenuCtx,149,50,133,42,'2 HANDS',placement.twoHand);
+                drawButton(leftMenuCtx,289,50,201,42,placement.tilt ? 'WRIST TILT ON' : 'WRIST TILT OFF',placement.tilt);
+                leftMenuCtx.save(); leftMenuCtx.translate(0,formOptionsOffset); leftMenuCtx.scale(1,formOptionsScale);
+            }
         if (activeTool === 'brush') {
             drawButton(leftMenuCtx, 50, 70, 130, 50, 'CUBE', strokeSettings.brush.shape === 'cube'); 
             drawButton(leftMenuCtx, 190, 70, 130, 50, 'SPHERE', strokeSettings.brush.shape === 'sphere');
@@ -3240,6 +3182,7 @@ function updatePlanePreview(start, end, isPainting) {
                     }
                 }
             }
+            if (placement) leftMenuCtx.restore();
             leftMenuTexture.needsUpdate = true;
         }
 
@@ -3269,6 +3212,15 @@ function updatePlanePreview(start, end, isPainting) {
             return null;
         }
         function handleLeftMenuClick(cx, cy) {
+            if (formPlacement[activeTool]) {
+                if (cy>=50 && cy<=92) {
+                    if (cx>=20 && cx<=142) changeFormPlacement('one');
+                    else if (cx>=149 && cx<=282) changeFormPlacement('two');
+                    else if (cx>=289 && cx<=490) changeFormPlacement('tilt');
+                    return;
+                }
+                cy=(cy-formOptionsOffset)/formOptionsScale;
+            }
             if (activeTool === 'select' && hasSelection) {
                 const sy=transformMode==='copy'?486:328;const sh=transformMode==='copy'?21:36;
                 if(cy>=sy&&cy<=sy+sh){if(cx>=50&&cx<=179)setRotationSnapStep(1);else if(cx>=192&&cx<=320)setRotationSnapStep(5);else if(cx>=333&&cx<=462)setRotationSnapStep(15);return;}
@@ -3969,13 +3921,14 @@ if (cy >= 60 && cy <= 90) {
             if(!studioTools.some(t=>t.id===toolId))return;
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
             if (relaxStroke) endRelaxStroke(true);
+            if (formPlacement[activeTool]) discardFormGesture(true);
             if (isSculptEdit(toolId)) {
                 if (isDrawing) onSelectEnd.call(xrRight);
                 if (isErasing) onSelectEnd.call(xrLeft);
             }
             softGuides.visible=false;
             if(hasSelection)applySelection();
-            isPreviewingExtrude=isPreviewingBox=isPreviewingSphere=isPreviewingPlane=isPreviewingTriangle=isPreviewingCylinder=isPreviewingTorus=isPreviewingIcosahedron=false;
+            isPreviewingExtrude=isPreviewingBox=false;
             hideAllPreviews();bucketPreviewMesh.visible=linePreviewMesh.visible=false;
             lineAnchorHeld = false;
             activeTool=toolId;
@@ -5010,7 +4963,7 @@ if (cy >= 60 && cy <= 90) {
                     triangleType, triangleMode, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
                     icosahedronMode, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
                     paintMode, paintAction, paintStrength, planeOutline, planeOutlineThick, planeFill, planeGrid, planeGridThick, planeDivU, planeDivV, planeThick,
-                    lineMode, lineType, lineDrawMode, lineSheetType, lineColorMode, arcBulge, arcControlMode, arcTilt
+                    formPlacement, lineMode, lineType, lineDrawMode, lineSheetType, lineColorMode, arcBulge, arcControlMode, arcTilt
                 }
             };
         }
@@ -5264,6 +5217,7 @@ if (cy >= 60 && cy <= 90) {
 
             try {
                 const {meta, loaded, voxelCount} = await readVTBProject(source);
+                if (formGesture) discardFormGesture(true);
                 closeWideBrush();
                 if (formJob) await formJob.finished;
                 if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
@@ -5465,6 +5419,7 @@ if (cy >= 60 && cy <= 90) {
                 flushDirtyChunks();
                 leftMenuNeedsUpdate = rightMenuNeedsUpdate = colorMenuNeedsUpdate = globalMenuNeedsUpdate = true;
                 lineAnchorHeld = false;
+                restoreFormPlacement(meta.tl?.formPlacement);
                 restoreToolHistory(meta.tl || {});
                 lastArcPoints.length = 0;
                 syncDesktopToolButtons();
@@ -7895,12 +7850,208 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
+        // The active trigger owns placement and release. A second trigger can never
+        // change a draw into an erase halfway through the gesture.
+        let formGesture=null;
+        const formViews={
+            plane:[boxPreviewMesh,updatePlanePreview], box:[boxPreviewMesh,updateBoxPreview],
+            quadsphere:[spherePreviewMesh,updateSpherePreview], cylinder:[cylinderPreviewMesh,updateAxialPreview],
+            triangle:[conePreviewMesh,updateAxialPreview], torus:[torusPreviewMesh,updateAxialPreview],
+            icosahedron:[polyPreviewMesh,updateIcosahedronPreview]
+        };
+        const formPreviewMeshes=new Set(Object.values(formViews).map(([mesh])=>mesh));
+        const formPose={start:new THREE.Vector3(),end:new THREE.Vector3(),pivot:new THREE.Vector3(),
+            rotation:new THREE.Quaternion(),tilted:false};
+        const formWorldQ=new THREE.Quaternion(), formInverseQ=new THREE.Quaternion();
+        const formRound=n=>Math.floor(n+.5+1e-9);
+        function formHandTracked(hand) {
+            return !!hand && hand.visible && !hand.userData.formDisconnected;
+        }
+        function formHandsReady(owner,two) {
+            return formHandTracked(owner) && (!two || (xrLeft!==xrRight && formHandTracked(xrLeft) && formHandTracked(xrRight)));
+        }
+        function formWrist(hand,out) {
+            worldGroup.getWorldQuaternion(formWorldQ).invert();
+            return hand.getWorldQuaternion(out).premultiply(formWorldQ).normalize();
+        }
+        function startFormGesture(owner,settings) {
+            if (!formHandsReady(owner,settings.twoHand)) {
+                blockedFormPresses.add(owner);
+                formNoticeUntil=performance.now()+2400;
+                formStatus(settings.twoHand ? 'Track both controllers to place this form' : 'Track the controller to place this form');
+                return;
+            }
+            const paint=owner===xrRight;
+            const start=settings.twoHand || !paint ? leftTargetLocal : rightTargetLocal;
+            formGesture={id:activeTool,owner,paint,two:settings.twoHand,tilt:settings.tilt,start:start.clone(),
+                neutral:settings.tilt ? formWrist(owner,new THREE.Quaternion()).invert() : null};
+            isDrawing=paint; isErasing=!paint;
+            // Shape symmetry is evaluated on the model grid, as in the existing form writer.
+            lockCtx.active=false;
+            menuClickActive=false;
+        }
+        function readFormPose(g) {
+            const pose=formPose;
+            const a=g ? (g.two ? leftTargetLocal : g.start) : leftTargetLocal;
+            const b=!g || g.two || g.paint ? rightTargetLocal : leftTargetLocal;
+            pose.rotation.identity();
+            if (g?.tilt) formWrist(g.owner,pose.rotation).multiply(g.neutral).normalize();
+            pose.tilted=Math.hypot(pose.rotation.x,pose.rotation.y,pose.rotation.z)>1e-9;
+            pose.pivot.copy(a);
+            if (pose.tilted) {
+                pose.start.set(0,0,0);
+                pose.end.subVectors(b,a).applyQuaternion(formInverseQ.copy(pose.rotation).invert());
+                // Quantize once in form space so the preview and the voxel builder
+                // use identical dimensions, including half-cell and reversed drags.
+                pose.end.set(formRound(pose.end.x/VOXEL_SIZE)*VOXEL_SIZE,formRound(pose.end.y/VOXEL_SIZE)*VOXEL_SIZE,
+                    formRound(pose.end.z/VOXEL_SIZE)*VOXEL_SIZE);
+            } else { pose.start.copy(a); pose.end.copy(b); }
+            return pose;
+        }
+        function clearFormPreview() {
+            for (const mesh of formPreviewMeshes) {
+                mesh.visible=false; syncCache.delete(mesh);
+                mesh.quaternion.identity(); mesh.updateMatrix();
+                for (const proxy of proxyMap.get(mesh)||[]) proxy.visible=false;
+            }
+        }
+        function discardFormGesture(blockRelease=false) {
+            if (formGesture) {
+                if (blockRelease) blockedFormPresses.add(formGesture.owner);
+                formGesture=null; isDrawing=isErasing=lockCtx.active=false;
+            }
+            clearFormPreview();
+        }
+        function releaseFormGesture(owner) {
+            const g=formGesture;
+            if (g.owner!==owner) return;
+            if (formHandsReady(owner,g.two)) {
+                const pose=readFormPose(g);
+                beginForm(g.id,pose.start,pose.end,g.paint,pose.tilted ? makeFormTurn(pose) : null);
+            }
+            discardFormGesture();
+        }
+        function showFormPlacement() {
+            const g=formGesture, settings=formPlacement[activeTool];
+            if (!settings) return;
+            if (g && !formHandsReady(g.owner,g.two)) { discardFormGesture(true); return; }
+            const [mesh,preview]=formViews[activeTool];
+            if (!g && (!settings.twoHand || formJob || !formHandsReady(xrRight,true) || isDropperActive ||
+                isColorPicking || leftMenuHovered || colorMenuHovered || globalMenuHovered || rightMenuHovered)) {
+                mesh.visible=false; return;
+            }
+            const pose=readFormPose(g);
+            mesh.quaternion.identity();
+            preview(pose.start,pose.end,g ? g.paint : true);
+            if (pose.tilted) {
+                mesh.position.applyQuaternion(pose.rotation).add(pose.pivot);
+                mesh.quaternion.premultiply(pose.rotation); mesh.updateMatrix();
+            }
+        }
+
+        // A scan run is a rotated prism one local voxel wide on two axes.
+        // Visit only its narrow projected cross-section. Inverse sampling gives
+        // neighbouring runs the same half-open boundaries, even on a long tilt.
+        function makeFormTurn(pose) {
+            const m=new THREE.Matrix4().makeRotationFromQuaternion(pose.rotation).elements;
+            const clean=n=>Math.abs(n-Math.round(n))<1e-12 ? Math.round(n) : n;
+            const rows=[0,1,2].map(i=>[clean(m[i]),clean(m[i+4]),clean(m[i+8])]);
+            const pivot=pose.pivot.toArray().map(n=>Math.round(n/VOXEL_SIZE));
+            const gridTurn=rows.every(row=>row.every(Number.isInteger));
+            const sweeps=[0,1,2].map(w=>{
+                const u=(w+1)%3, v=(w+2)%3;
+                let d=0;
+                for (let i=1;i<3;i++) if (Math.abs(rows[i][w])>Math.abs(rows[d][w])) d=i;
+                const a=(d+1)%3,b=(d+2)%3,rd=rows[d],ra=rows[a],rb=rows[b];
+                const ratioA=ra[w]/rd[w], ratioB=rb[w]/rd[w];
+                const padding=(r,k)=>(Math.abs(r[u]-k*rd[u])+Math.abs(r[v]-k*rd[v]))*.5;
+                return {w,u,v,d,a,b,rd,ra,rb,ratioA,ratioB,padD:(Math.abs(rd[0])+Math.abs(rd[1])+Math.abs(rd[2]))*.5,
+                    padA:padding(ra,ratioA),padB:padding(rb,ratioB)};
+            });
+            return {rows,pivot,gridTurn,sweeps,cell:[0,0,0],low:[0,0,0],high:[0,0,0]};
+        }
+        function turnedBounds(turn,lo,hi,padding) {
+            const mid=lo.map((n,i)=>(n+hi[i])*.5),rad=lo.map((n,i)=>(hi[i]-n)*.5+padding);
+            const low=[],high=[];
+            for(let i=0;i<3;i++) {
+                const r=turn.rows[i], c=turn.pivot[i]+r[0]*mid[0]+r[1]*mid[1]+r[2]*mid[2];
+                const half=Math.abs(r[0])*rad[0]+Math.abs(r[1])*rad[1]+Math.abs(r[2])*rad[2];
+                low.push(c-half); high.push(c+half);
+            }
+            return [low,high];
+        }
+        function turnedAreaOccupied(f,low,high) {
+            // Bound at most one 32-slice piece of the tilted column at a time.
+            // Reflected X chunks can have a different boundary from the originals.
+            const x0=low[0]>>5,x1=high[0]>>5,m0=(-high[0])>>5,m1=(-low[0])>>5;
+            for (let y=low[1]>>5;y<=(high[1]>>5);y++) for (let z=low[2]>>5;z<=(high[2]>>5);z++) {
+                for (let x=x0;x<=x1;x++) if (getChunkFast(x,y,z)) return true;
+                if (f.mirror) for(let x=m0;x<=m1;x++) if (getChunkFast(x,y,z)) return true;
+            }
+            return false;
+        }
+        function* turnedRun(f,w,i,j,lo,hi,slot,constant) {
+            const turn=f.turn, origin=turn.pivot, cell=turn.cell;
+            const {u,v,d,a,b,rd,ra,rb,ratioA,ratioB,padD,padA,padB}=turn.sweeps[w];
+            const ink=slot>=0 && f.paint ? f.inks[slot] : null;
+            const fixed=constant===undefined ? (ink ? ink.fixed : 0) : constant;
+            const midD=rd[u]*i+rd[v]*j,midA=ra[u]*i+ra[v]*j,midB=rb[u]*i+rb[v]*j;
+            const sparse=!ink && (f.direct || f.mirror);
+            if (!ink && totalActiveVoxels===0) return;
+            if (turn.gridTurn && !sparse) {
+                for(let k=lo;k<=hi;k++) {
+                    cell[d]=origin[d]+midD+rd[w]*k; cell[a]=origin[a]+midA; cell[b]=origin[b]+midB;
+                    const x=cell[0],y=cell[1],z=cell[2],state=fixed===null ? ink.at(x,y,z) : fixed;
+                    if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                }
+                return;
+            }
+            const from=midD+rd[w]*lo,to=midD+rd[w]*hi,eps=2e-9;
+            const d0=Math.ceil(Math.min(from,to)-padD-eps),d1=Math.floor(Math.max(from,to)+padD+eps);
+            let checkedThrough=d0-1;
+            for (let depth=d0;depth<=d1;depth++) {
+                cell[d]=origin[d]+depth;
+                const centerA=midA+ratioA*(depth-midD),centerB=midB+ratioB*(depth-midD);
+                if (sparse && depth>checkedThrough) {
+                    checkedThrough=Math.min(d1,depth+31-(cell[d]&31));
+                    const lastA=centerA+ratioA*(checkedThrough-depth),lastB=centerB+ratioB*(checkedThrough-depth);
+                    const low=turn.low,high=turn.high;
+                    low[d]=cell[d]; high[d]=origin[d]+checkedThrough;
+                    low[a]=origin[a]+Math.ceil(Math.min(centerA,lastA)-padA-eps);
+                    high[a]=origin[a]+Math.floor(Math.max(centerA,lastA)+padA+eps);
+                    low[b]=origin[b]+Math.ceil(Math.min(centerB,lastB)-padB-eps);
+                    high[b]=origin[b]+Math.floor(Math.max(centerB,lastB)+padB+eps);
+                    if (!turnedAreaOccupied(f,low,high)) {
+                        depth=checkedThrough;
+                        if ((f.ticks+=8)>=192) { f.ticks=0; yield; }
+                        continue;
+                    }
+                }
+                const a0=Math.ceil(centerA-padA-eps),a1=Math.floor(centerA+padA+eps);
+                const b0=Math.ceil(centerB-padB-eps),b1=Math.floor(centerB+padB+eps);
+                for(let h=a0;h<=a1;h++) {
+                    cell[a]=origin[a]+h;
+                    const cu=depth*rd[u]+h*ra[u],cv=depth*rd[v]+h*ra[v],cw=depth*rd[w]+h*ra[w];
+                    for(let k=b0;k<=b1;k++) {
+                        if (formRound(cu+k*rb[u])!==i || formRound(cv+k*rb[v])!==j) continue;
+                        const along=formRound(cw+k*rb[w]);
+                        if (along<lo || along>hi) continue;
+                        cell[b]=origin[b]+k;
+                        const x=cell[0],y=cell[1],z=cell[2],state=fixed===null ? ink.at(x,y,z) : fixed;
+                        if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
+                    }
+                }
+                if ((f.ticks+=4)>=192) { f.ticks=0; yield; }
+            }
+        }
+
         function retireOldestStroke() {
             const old = undoStack.shift();
             spareStrokeBuffer = old instanceof StrokeBuffer ? old : null;
         }
 
-        function formBounds(start, end, fromCenter, lockRatio) {
+        function formBounds(start, end, fromCenter, lockRatio,checkModelRange=true) {
             const first = [], last = [];
             for (const k of ['x', 'y', 'z']) {
                 first.push(Math.round((fromCenter ? start[k] - (end[k] - start[k]) : start[k]) / VOXEL_SIZE));
@@ -7911,7 +8062,8 @@ if (cy >= 60 && cy <= 90) {
                 for (let i = 0; i < 3; i++) last[i] = first[i] + Math.sign(last[i] - first[i] || 1) * side;
             }
             const lo = first.map((n, i) => Math.min(n, last[i])), hi = first.map((n, i) => Math.max(n, last[i]));
-            checkFormBounds(lo, hi);
+            if (checkModelRange) checkFormBounds(lo,hi);
+            else if (![...lo,...hi].every(Number.isSafeInteger)) throw new RangeError('Invalid form dimensions.');
             return {first, last, lo, hi};
         }
 
@@ -7953,8 +8105,14 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function prepareFormWriter(f, lo, hi) {
-            checkFormBounds(lo, hi);
-            f.inks = f.paint ? [formInk(0,lo,hi), formInk(1,lo,hi)] : [];
+            let low=lo,high=hi;
+            if (f.turn) {
+                const physical=turnedBounds(f.turn,lo,hi,.5);
+                low=physical[0].map(n=>Math.ceil(n-2e-9)); high=physical[1].map(n=>Math.floor(n+2e-9));
+            }
+            checkFormBounds(low,high);
+            const [inkLow,inkHigh]=f.turn ? turnedBounds(f.turn,lo,hi,0) : [lo,hi];
+            f.inks=f.paint ? [formInk(0,inkLow,inkHigh),formInk(1,inkLow,inkHigh)] : [];
             // The same corner/centre transform as the released preview, including polar hole filling.
             const locked = (isDrawing || isErasing) && lockCtx.active;
             f.syms = locked ? lockCtx.symmetries : activeSymmetries;
@@ -7962,7 +8120,7 @@ if (cy >= 60 && cy <= 90) {
             const simple = f.syms.every(s => !s.p && !s.tx && !s.ty && !s.tz && s.sy===1 && s.sz===1);
             f.direct = simple && f.syms.length===1 && f.syms[0].sx===1;
             f.mirror = simple && f.syms.length===2 && f.syms[0].sx===1 && f.syms[1].sx===-1;
-            if (f.mirror) checkFormBounds([-hi[0],lo[1],lo[2]],[-lo[0],hi[1],hi[2]]);
+            if (f.mirror) checkFormBounds([-high[0],low[1],low[2]],[-low[0],high[1],high[2]]);
             f.write = f.direct ? writeVoxelState : f.mirror ? writeMirrorX : null;
             f.occupied = f.direct ? occupiedColumn : f.mirror ? mirroredColumn : null;
             f.ticks = 0;
@@ -7984,6 +8142,7 @@ if (cy >= 60 && cy <= 90) {
 
         function* formSpan(f,x,y,lo,hi,slot) {
             if (slot===FORM_SKIP || lo>hi) return;
+            if (f.turn) { yield* turnedRun(f,2,x,y,lo,hi,slot); return; }
             const ink = slot>=0 && f.paint ? f.inks[slot] : null;
             const fixed = ink ? ink.fixed : 0;
             if (!ink && f.occupied) {
@@ -8319,6 +8478,10 @@ if (cy >= 60 && cy <= 90) {
             function* columnSpan(u,v,a,b,slot) {
                 if (slot===FORM_SKIP || a>b) return;
                 if (wAxis===2) { yield* formSpan(f,u,v,a,b,slot); return; }
+                if (f.turn) {
+                    // The cyclic coordinates are (Y,Z) along X, and (Z,X) along Y.
+                    yield* turnedRun(f,wAxis,wAxis===0 ? u : v,wAxis===0 ? v : u,a,b,slot); return;
+                }
                 const ink=slot>=0 && f.paint ? f.inks[slot] : null, fixed=ink ? ink.fixed : 0;
                 // This traversal on X or Y is used solely for identity and mirror-X writes.
                 for (let w=a; w<=b; w++) {
@@ -8524,19 +8687,17 @@ if (cy >= 60 && cy <= 90) {
         }
 
 
-        function platonicForm(f,b) {
-            const [minX,minY,minZ]=b.lo, [maxX,maxY,maxZ]=b.hi;
-            const cX=(minX+maxX)/2,cY=(minY+maxY)/2,cZ=(minZ+maxZ)/2;
-            const rX=(maxX-minX)/2,rY=(maxY-minY)/2,rZ=(maxZ-minZ)/2;
-            prepareFormWriter(f,b.lo,b.hi);
+        let cachedPlatonic=null;
+        function platonicTopology(type,divisions) {
+            if (cachedPlatonic?.type===type && cachedPlatonic.divisions===divisions) return cachedPlatonic;
             let positions, faces=[], edges=[];
-            if (platonicType==='tetrahedron') {
+            if (type==='tetrahedron') {
                 positions=[[1,1,1],[1,-1,-1],[-1,1,-1],[-1,-1,1]];
                 faces=[[0,1,2],[0,2,3],[0,3,1],[1,3,2]];
-            } else if (platonicType==='octahedron') {
+            } else if (type==='octahedron') {
                 positions=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
                 faces=[[0,2,4],[0,4,3],[0,3,5],[0,5,2],[1,2,5],[1,5,3],[1,3,4],[1,4,2]];
-            } else if (platonicType==='icosahedron') {
+            } else if (type==='icosahedron') {
                 const t=(1+Math.sqrt(5))/2;
                 positions=[[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],
                     [0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
@@ -8554,7 +8715,7 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
             const verts=positions.map(p=>new THREE.Vector3(...p).normalize());
-            if (platonicType!=='dodecahedron') {
+            if (type!=='dodecahedron') {
                 const mids=new Map();
                 function midpoint(a,b) {
                     const key=Math.min(a,b)*65536+Math.max(a,b);
@@ -8564,7 +8725,7 @@ if (cy >= 60 && cy <= 90) {
                     mids.set(key,i);
                     return i;
                 }
-                for (let level=1; level<icosahedronDivs; level++) {
+                for (let level=1; level<divisions; level++) {
                     const next=[];
                     for (const [a,b,c] of faces) {
                         const ab=midpoint(a,b), bc=midpoint(b,c), ca=midpoint(c,a);
@@ -8574,7 +8735,17 @@ if (cy >= 60 && cy <= 90) {
                 }
                 for (const [a,b,c] of faces) edges.push([a,b],[b,c],[c,a]);
             }
-            for (const v of verts) v.set(cX+v.x*rX,cY+v.y*rY,cZ+v.z*rZ);
+            return cachedPlatonic={type,divisions,verts,faces,edges};
+        }
+
+        function platonicForm(f,b) {
+            const [minX,minY,minZ]=b.lo, [maxX,maxY,maxZ]=b.hi;
+            const cX=(minX+maxX)/2,cY=(minY+maxY)/2,cZ=(minZ+maxZ)/2;
+            const rX=(maxX-minX)/2,rY=(maxY-minY)/2,rZ=(maxZ-minZ)/2;
+            prepareFormWriter(f,b.lo,b.hi);
+            const topology=platonicTopology(platonicType,icosahedronDivs);
+            const {faces,edges}=topology;
+            const verts=topology.verts.map(v=>new THREE.Vector3(cX+v.x*rX,cY+v.y*rY,cZ+v.z*rZ));
             const fill=wireSettings.icosahedron.fill, width=wireSettings.icosahedron.width;
             const clear=clearInterior && f.paint, mode=icosahedronMode, needBounds=mode==='solid' || clear;
             const seen=new Map(), bounds=new Map();
@@ -8615,6 +8786,15 @@ if (cy >= 60 && cy <= 90) {
                 if (x<minX || x>maxX || y<minY || y>maxY || z<minZ || z>maxZ || marked(x,y,z,true)) return;
                 if (needBounds) include(x,y,z);
                 const ink=f.paint ? f.inks[slot] : null;
+                if (f.turn) {
+                    let fixed;
+                    if (ink?.fixed===null && (sx!==x || sy!==y || sz!==z)) {
+                        const p=f.turn.pivot,r=f.turn.rows;
+                        fixed=ink.at(p[0]+r[0][0]*sx+r[0][1]*sy+r[0][2]*sz,
+                            p[1]+r[1][0]*sx+r[1][1]*sy+r[1][2]*sz,p[2]+r[2][0]*sx+r[2][1]*sy+r[2][2]*sz);
+                    }
+                    yield* turnedRun(f,2,x,y,z,z,slot,fixed); return;
+                }
                 const state=ink ? ink.fixed ?? ink.at(sx,sy,sz) : 0;
                 if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
             }
@@ -8746,13 +8926,13 @@ if (cy >= 60 && cy <= 90) {
             formJob=job;formNoticeUntil=0;formStatus();
             return job;
         }
-        function beginForm(id,start,end,paint) {
+        function beginForm(id,start,end,paint,turn=null) {
             if (formJob) return;
             const name=studioTools.find(tool=>tool.id===id).name;
             const job=newFormJob(name,'build',new FormHistory());
-            job.paint=paint;
+            job.paint=paint; job.turn=turn;
             try {
-                const b=formBounds(start,end,drawFromCenter,id==='icosahedron' && icosahedronLock);
+                const b=formBounds(start,end,drawFromCenter,id==='icosahedron' && icosahedronLock,!turn);
                 if (id==='plane' || id==='box') job.iterator=flatForm(job,b,id==='plane');
                 else if (id==='quadsphere') job.iterator=sphereForm(job,b);
                 else if (id==='icosahedron') job.iterator=platonicForm(job,b);
@@ -9499,6 +9679,7 @@ if (cy >= 60 && cy <= 90) {
 
 
         function performUndo() {
+            if (formGesture) { discardFormGesture(true); return; }
             if (formJob) { if (formJob.phase==='build') cancelForm(); return; }
             if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performUndo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
@@ -9519,6 +9700,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function performRedo() {
+            if (formGesture) { discardFormGesture(true); return; }
             if (formJob) { return; }
             if (relaxStroke) {endRelaxStroke(true);relaxInput.finished.then(performRedo);return;}
             if (softStroke?.phase==='drag') { closeSoftPull(softStroke); return; }
@@ -9542,6 +9724,23 @@ if (cy >= 60 && cy <= 90) {
 
 
 
+        function lockStrokeOrigin(startTarget) {
+            lockCtx.startG.x = Math.round(startTarget.x / VOXEL_SIZE);
+            lockCtx.startG.y = Math.round(startTarget.y / VOXEL_SIZE);
+            lockCtx.startG.z = Math.round(startTarget.z / VOXEL_SIZE);
+            lockCtx.symmetries = activeSymmetries.map(sym => {
+                const mx = lockCtx.startG.x * sym.sx;
+                const my = lockCtx.startG.y * sym.sy;
+                const mz = lockCtx.startG.z * sym.sz;
+                let px = mx, pz = mz;
+                if (sym.p > 0) {
+                    px = Math.round(mx * sym.cos + mz * sym.sin);
+                    pz = Math.round(-mx * sym.sin + mz * sym.cos);
+                }
+                return { ...sym, lockedStartG: { x: px, y: my, z: pz } };
+            });
+            lockCtx.active = true;
+        }
         function onSelectStart(event) {
             if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
             const liveBrush=!!formJob?.brush && formJob.phase==='build' && !formJob.brushSealed;
@@ -9572,6 +9771,10 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
 
+            const settings=formPlacement[activeTool];
+            const rightUtility=this===xrRight && (isDropperActive || (leftMenuHovered && leftMenuMesh.visible) ||
+                (colorMenuHovered && colorMenuMesh.visible));
+            if (settings && !rightUtility) { startFormGesture(this,settings); return; }
             const sculptPress=this===xrRight && isSculptEdit(activeTool) && !isDropperActive &&
                 !(leftMenuHovered && leftMenuMesh.visible) && !(colorMenuHovered && colorMenuMesh.visible);
             if (sculptPress && activeTool==='relax' && !softStroke) {
@@ -9633,21 +9836,7 @@ if (cy >= 60 && cy <= 90) {
 
             if (liveBrush && (this===xrLeft || !isDropperActive)) queueBrushPress(formJob);
             const startTarget = (this === xrRight) ? rightTargetLocal : leftTargetLocal;
-            lockCtx.startG.x = Math.round(startTarget.x / VOXEL_SIZE);
-            lockCtx.startG.y = Math.round(startTarget.y / VOXEL_SIZE);
-            lockCtx.startG.z = Math.round(startTarget.z / VOXEL_SIZE);
-            lockCtx.symmetries = activeSymmetries.map(sym => {
-                const mx = lockCtx.startG.x * sym.sx;
-                const my = lockCtx.startG.y * sym.sy;
-                const mz = lockCtx.startG.z * sym.sz;
-                let px = mx, pz = mz;
-                if (sym.p > 0) {
-                    px = Math.round(mx * sym.cos + mz * sym.sin);
-                    pz = Math.round(-mx * sym.sin + mz * sym.cos);
-                }
-                return { ...sym, lockedStartG: { x: px, y: my, z: pz } };
-            });
-            lockCtx.active = true;
+            lockStrokeOrigin(startTarget);
 
         if (this === xrRight) {
             if (isDropperActive) {
@@ -9697,14 +9886,14 @@ if (cy >= 60 && cy <= 90) {
 		else { if(selectMode==='box'){ isDrawing=true; drawStartPos.copy(rightTargetLocal); isPreviewingBox=true; } else if(selectMode==='connected') executeSelectConnected(rightTargetLocal); } }
                 else { 
                     isDrawing=true; drawStartPos.copy(rightTargetLocal); 
-                    if(activeTool==='box')isPreviewingBox=true; 
+
                     if(activeTool==='extrude')isPreviewingExtrude=true; 
-                    if(activeTool==='quadsphere')isPreviewingSphere=true; 
-                    if(activeTool==='plane')isPreviewingPlane=true; 
-                    if(activeTool==='cylinder')isPreviewingCylinder=true; 
-                    if(activeTool==='torus')isPreviewingTorus=true; 
-                    if(activeTool==='triangle')isPreviewingTriangle=true; 
-                    if(activeTool==='icosahedron'){ isDrawing=true; isPreviewingIcosahedron=true; drawStartPos.copy(rightTargetLocal); }
+
+
+
+
+
+
                     if(activeTool==='bouncy'){
                         bouncyMesh.material = voxelMaterials[matTypes[activeMatSlot]];
                         bouncyMesh.count = bouncyCount;
@@ -9746,14 +9935,14 @@ if (cy >= 60 && cy <= 90) {
 
                     isErasing=true;  
                     drawStartPos.copy(leftTargetLocal); 
-                    if(activeTool==='box')isPreviewingBox=true; 
+
                     if(activeTool==='extrude')isPreviewingExtrude=true; 
-                    if(activeTool==='quadsphere')isPreviewingSphere=true; 
-                    if(activeTool==='plane')isPreviewingPlane=true; 
-                    if(activeTool==='cylinder')isPreviewingCylinder=true; 
-                    if(activeTool==='torus')isPreviewingTorus=true; 
-                    if(activeTool==='triangle')isPreviewingTriangle=true; 
-                    if(activeTool==='icosahedron'){ isErasing=true; isPreviewingIcosahedron=true; drawStartPos.copy(leftTargetLocal); } 
+
+
+
+
+
+
                     if(activeTool==='bouncy'){
                         bouncyMesh.material = voxelMaterials[matTypes[activeMatSlot]];
                         bouncyMesh.count = bouncyCount;
@@ -9786,6 +9975,7 @@ if (cy >= 60 && cy <= 90) {
                 if (formJob.inputBrush.open) { releaseBrushHand(this); return; }
             }
             if (blockedFormPresses.delete(this) || formJob) return;
+            if (formGesture) { releaseFormGesture(this); return; }
             if (this===xrRight && softRightPress) {
                 softRightPress=false;
                 if(relaxStroke) endRelaxStroke(true); else releaseSoftPull();
@@ -9817,29 +10007,18 @@ if (cy >= 60 && cy <= 90) {
                         if (lineSheetType !== 'point') lastArcPoints.length = 0;
                     }
 
-                    if(activeTool==='box'&&isPreviewingBox){ beginForm('box',drawStartPos,rightTargetLocal,true); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
+                     
                     if(activeTool==='extrude'&&isPreviewingExtrude){ executeExtrudeTool(drawStartPos,rightTargetLocal,true); isPreviewingExtrude=false; boxPreviewMesh.visible=false; }
 
-                    if(activeTool==='quadsphere'&&isPreviewingSphere){ beginForm('quadsphere',drawStartPos,rightTargetLocal,true); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
-                    if(activeTool==='cylinder'&&isPreviewingCylinder){ beginForm('cylinder',drawStartPos,rightTargetLocal,true); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
-                    if(activeTool==='torus'&&isPreviewingTorus){ beginForm('torus',drawStartPos,rightTargetLocal,true); isPreviewingTorus=false; torusPreviewMesh.visible=false; } 
-                    if(activeTool==='plane'&&isPreviewingPlane){ beginForm('plane',drawStartPos,rightTargetLocal,true); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
-                    if(activeTool==='triangle'&&isPreviewingTriangle){ beginForm('triangle',drawStartPos,rightTargetLocal,true); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
-                    if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ beginForm('icosahedron',drawStartPos,rightTargetLocal,true); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
                     lastPaintedPos.set(Infinity,Infinity,Infinity); 
                 } 
             }
             else if (this === xrLeft) { 
                 isErasing=false;
                 
-                if(activeTool==='box'&&isPreviewingBox){ beginForm('box',drawStartPos,leftTargetLocal,false); isPreviewingBox=false; boxPreviewMesh.visible=false; } 
+                 
                 if(activeTool==='extrude'&&isPreviewingExtrude){ executeExtrudeTool(drawStartPos,leftTargetLocal,false); isPreviewingExtrude=false; boxPreviewMesh.visible=false; }
 
-                if(activeTool==='quadsphere'&&isPreviewingSphere){ beginForm('quadsphere',drawStartPos,leftTargetLocal,false); isPreviewingSphere=false; spherePreviewMesh.visible=false; } 
-                if(activeTool==='cylinder'&&isPreviewingCylinder){ beginForm('cylinder',drawStartPos,leftTargetLocal,false); isPreviewingCylinder=false; cylinderPreviewMesh.visible=false; } 
-                if(activeTool==='torus'&&isPreviewingTorus){ beginForm('torus',drawStartPos,leftTargetLocal,false); isPreviewingTorus=false; torusPreviewMesh.visible=false; }                 if(activeTool==='plane'&&isPreviewingPlane){ beginForm('plane',drawStartPos,leftTargetLocal,false); isPreviewingPlane=false; boxPreviewMesh.visible=false; } 
-                if(activeTool==='triangle'&&isPreviewingTriangle){ beginForm('triangle',drawStartPos,leftTargetLocal,false); isPreviewingTriangle=false; conePreviewMesh.visible=false; } 
-                if(activeTool==='icosahedron'&&isPreviewingIcosahedron){ beginForm('icosahedron',drawStartPos,leftTargetLocal,false); isPreviewingIcosahedron=false; polyPreviewMesh.visible=false; } 
                 lastErasedPos.set(Infinity,Infinity,Infinity); 
             }
             hideAllPreviews();
@@ -9867,6 +10046,8 @@ if (cy >= 60 && cy <= 90) {
 
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
+                controller.userData.formDisconnected=true;
+                if (formGesture && (formGesture.owner===controller || formGesture.two)) discardFormGesture(true);
                 blockedFormPresses.delete(controller);
                 if (formJob?.inputBrush?.open) releaseBrushHand(controller);
                 if (controller===xrRight) {
@@ -9880,6 +10061,7 @@ if (cy >= 60 && cy <= 90) {
                 }
             });
             controller.addEventListener('connected', ({data}) => {
+                controller.userData.formDisconnected=false;
                 if (data.handedness === 'right') {
                     xrRight = controller; gripRight = grip;
                     controller.add(rightLaserLine, rightMenuMesh, globalMenuMesh, joyColorMesh, formStatusMesh);
@@ -9890,6 +10072,7 @@ if (cy >= 60 && cy <= 90) {
             });
         }
         renderer.xr.addEventListener('sessionend', () => {
+            if (formGesture || formPlacement[activeTool]) discardFormGesture();
             blockedFormPresses.clear();
             closeWideBrush();
             endRelaxStroke();
@@ -10250,7 +10433,6 @@ if (cy >= 60 && cy <= 90) {
                     if(activeTool==='select'&&hasSelection&&!isSettingPivot){ 
                         if(transformMode==='draw'){ if(!rightTargetLocal.equals(lastPaintedPos)){ stampSelection(Math.round(rightTargetLocal.x/VOXEL_SIZE)-Math.round(selectionCenter.x),Math.round(rightTargetLocal.y/VOXEL_SIZE)-Math.round(selectionCenter.y),Math.round(rightTargetLocal.z/VOXEL_SIZE)-Math.round(selectionCenter.z)); lastPaintedPos.copy(rightTargetLocal); } } else if(transformMode==='paint'){ if(!rightTargetLocal.equals(lastPaintedPos)){ paintSelection(Math.round(rightTargetLocal.x/VOXEL_SIZE)-Math.round(selectionCenter.x),Math.round(rightTargetLocal.y/VOXEL_SIZE)-Math.round(selectionCenter.y),Math.round(rightTargetLocal.z/VOXEL_SIZE)-Math.round(selectionCenter.z)); lastPaintedPos.copy(rightTargetLocal); } } 
                     } else if(activeTool==='select'&&selectMode==='box'&&isPreviewingBox) updateBoxPreview(drawStartPos,rightTargetLocal,true); 
-                    else if(activeTool==='box'&&isPreviewingBox) updateBoxPreview(drawStartPos,rightTargetLocal,true); 
                     else if(activeTool==='extrude'&&isPreviewingExtrude) updateExtrudePreview(drawStartPos,rightTargetLocal);
                     else if(activeTool==='brush'){ 
                         const rEff = getEffectiveBrushSize(true);
@@ -10285,12 +10467,6 @@ if (cy >= 60 && cy <= 90) {
                         }
                     }
 
-                    else if(isPreviewingSphere) updateSpherePreview(drawStartPos,rightTargetLocal,true);
-                    else if(isPreviewingPlane) updatePlanePreview(drawStartPos,rightTargetLocal,true); 
-                    else if(isPreviewingCylinder) updateCylinderPreview(drawStartPos,rightTargetLocal,true); 
-                    else if(isPreviewingTorus) updateTorusPreview(drawStartPos,rightTargetLocal,true); 
-                    else if(isPreviewingTriangle) updateTrianglePreview(drawStartPos,rightTargetLocal,true); 
-                    else if(isPreviewingIcosahedron) updateIcosahedronPreview(drawStartPos,rightTargetLocal,true);  
                 }
                 if(xrLeft&&isErasing&&!isColorPicking){ 
                     hideAllPreviews();
@@ -10327,16 +10503,10 @@ if (cy >= 60 && cy <= 90) {
                             lastPaintHoldTimeL = paintStrokeNow;
                         }
                     }
-                    else if(activeTool==='box'&&isPreviewingBox) updateBoxPreview(drawStartPos,leftTargetLocal,false); 
                     else if(activeTool==='extrude'&&isPreviewingExtrude) updateBoxPreview(drawStartPos,leftTargetLocal,false);
-                    else if(activeTool==='quadsphere'&&isPreviewingSphere) updateSpherePreview(drawStartPos,leftTargetLocal,false); 
  
-                    else if(activeTool==='cylinder'&&isPreviewingCylinder) updateCylinderPreview(drawStartPos,leftTargetLocal,false); 
-                    else if(activeTool==='torus'&&isPreviewingTorus) updateTorusPreview(drawStartPos,leftTargetLocal,false); 
-                    else if(activeTool==='plane'&&isPreviewingPlane) updatePlanePreview(drawStartPos,leftTargetLocal,false); 
-                    else if(activeTool==='triangle'&&isPreviewingTriangle) updateTrianglePreview(drawStartPos,leftTargetLocal,false); 
-                    else if(activeTool==='icosahedron'&&isPreviewingIcosahedron) updateIcosahedronPreview(drawStartPos,leftTargetLocal,false); 
                 }
+                if (formPlacement[activeTool]) showFormPlacement();
                 // --- Updated: Two-Handed Arc & Sheet Preview ---
                 if (activeTool === 'line' && (lineMode === 'two-hand' || lineAnchorHeld) && !isDrawing && !isErasing && xrLeft && xrRight) {
                     hideAllPreviews();
@@ -10537,6 +10707,12 @@ if (cy >= 60 && cy <= 90) {
                 const active=activeTool===tool;
                 btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
             }
+            const placement=formPlacement[activeTool];
+            document.getElementById('desktop-form-options').hidden=!placement;
+            if (placement) document.querySelectorAll('[data-form-mode]').forEach(btn=>{
+                const option=btn.dataset.formMode, on=option==='tilt' ? placement.tilt : placement.twoHand===(option==='two');
+                btn.classList.toggle('active',on); btn.setAttribute('aria-pressed',String(on));
+            });
             const label=document.getElementById('hud-current-tool');
             if(label)label.textContent=(studioTools.find(t=>t.id===activeTool)?.name||activeTool).toUpperCase();
         }
@@ -10545,6 +10721,7 @@ if (cy >= 60 && cy <= 90) {
             const kind=document.createElement('small');kind.textContent=tool.kind;btn.appendChild(kind);
             btn.addEventListener('click',()=>activateStudioTool(tool.id));toolList.appendChild(btn);toolLookup.set(tool.id,btn);
         }
+        document.querySelectorAll('[data-form-mode]').forEach(btn=>btn.addEventListener('click',()=>changeFormPlacement(btn.dataset.formMode)));
         document.querySelectorAll('#desktop-tool-tabs button').forEach(btn=>btn.addEventListener('click',()=>setToolMenuPage(btn.dataset.toolPage)));
         syncDesktopToolButtons();
         document.getElementById('tool-drawer-toggle').addEventListener('click',()=>{toolTray.hidden=!toolTray.hidden;});
