@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.22
+    VoxTrotBravo v4.23
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.22</title>
+    <title>VoxTrotBravo v4.23</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -58,13 +58,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.22</h2>
+        <h2>VoxTrotBravo v4.23</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.22</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.23</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -104,10 +104,15 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 const n = width >> shift, volume = (n + 2) ** 3;
                 const work = {
                     cells: new Uint32Array(volume), faces: new Uint8Array(volume),
-                    used: new Uint32Array(n ** 3),
+                    used: new Uint32Array(n ** 3), offsets: new Uint32Array(32 ** 3),
+                    boundaryCells: new Uint32Array(6 * n * n),
                     filledEdge: new Uint16Array(6 * n * n),
                     opaqueEdge: new Uint16Array(6 * n * n)
                 };
+                const row=n+2, slab=row*row;
+                for (let p=0; p<work.offsets.length; p++) {
+                    work.offsets[p]=((p&31)>>shift) + (((p>>5)&31)>>shift)*row + (p>>(10+shift))*slab;
+                }
                 if (shift) {
                     // The largest aggregate is 16³ voxels. Sums stay exact in Uint32.
                     work.count = new Uint16Array(volume);
@@ -135,18 +140,19 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                         const layer = chunk.layers[mat];
                         if (!layer) continue;
                         const {indices, colors} = layer;
-                        for (let i = 0, c = 0; i < indices.length; i++, c += 3) {
-                            const local = indices[i];
-                            const x = (chunk.x + (local & 31)) >> shift;
-                            const y = (chunk.y + ((local >> 5) & 31)) >> shift;
-                            const z = (chunk.z + (local >> 10)) >> shift;
-                            const id = start + x + row * y + slab * z;
-                            if (!shift) {
-                                used[usedCount++] = id;
-                                cells[id] = ((mat + 1) << 24) | colors[c] | (colors[c+1] << 8) | (colors[c+2] << 16);
-                            } else {
-                                if (!w.count[id]++) w.samples[sampleCount++] = id;
-                                w.red[id] += colors[c]; w.green[id] += colors[c+1]; w.blue[id] += colors[c+2];
+                        const base = start + (chunk.x>>shift) + row*(chunk.y>>shift) + slab*(chunk.z>>shift);
+                        const offsets = w.offsets;
+                        if (!shift) {
+                            for (let i=0, c=0; i<indices.length; i++, c+=3) {
+                                const id=base+offsets[indices[i]];
+                                used[usedCount++]=id;
+                                cells[id]=((mat+1)<<24) | colors[c] | (colors[c+1]<<8) | (colors[c+2]<<16);
+                            }
+                        } else {
+                            for (let i=0, c=0; i<indices.length; i++, c+=3) {
+                                const id=base+offsets[indices[i]];
+                                if (!w.count[id]++) w.samples[sampleCount++]=id;
+                                w.red[id]+=colors[c]; w.green[id]+=colors[c+1]; w.blue[id]+=colors[c+2];
                             }
                         }
                     }
@@ -164,55 +170,50 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 
                 // At a region seam, hide a face only if the original neighbouring
                 // face is fully occupied. This also seals seams between two resolutions.
-                filledEdge.fill(0);
-                opaqueEdge.fill(0);
+                const stride=[1,row,slab], faceArea=step*step;
+                const boundaryCells=w.boundaryCells;
+                let boundaryCount=0;
+                if (shift) { filledEdge.fill(0); opaqueEdge.fill(0); }
                 for (const border of borders) {
-                    const side = border.side, axis = side >> 1;
-                    const edge = side & 1 ? 0 : 31;
-                    for (let mat = 0; mat < 4; mat++) {
-                        const indices = border.layers[mat];
+                    const side=border.side, axis=side>>1, edge=side&1 ? 0 : 31;
+                    const du=stride[(axis+1)%3], dv=stride[(axis+2)%3];
+                    const base=start+(side&1 ? n : -1)*stride[axis];
+                    for (let mat=0; mat<4; mat++) {
+                        const indices=border.layers[mat];
                         if (!indices) continue;
-                        for (let i = 0; i < indices.length; i++) {
-                            const p = indices[i], x = p & 31, y = (p >> 5) & 31, z = p >> 10;
-                            if ((axis === 0 ? x : axis === 1 ? y : z) !== edge) continue;
-                            const u = (axis === 0 ? border.y + y : axis === 1 ? border.z + z : border.x + x) >> shift;
-                            const v = (axis === 0 ? border.z + z : axis === 1 ? border.x + x : border.y + y) >> shift;
-                            const k = side * n * n + v * n + u;
-                            filledEdge[k]++;
-                            if (mat !== 1) opaqueEdge[k]++;
+                        for (let i=0; i<indices.length; i++) {
+                            const p=indices[i], x=p&31, y=(p>>5)&31, z=p>>10;
+                            if ((axis===0 ? x : axis===1 ? y : z)!==edge) continue;
+                            const u=(axis===0 ? border.y+y : axis===1 ? border.z+z : border.x+x)>>shift;
+                            const v=(axis===0 ? border.z+z : axis===1 ? border.x+x : border.y+y)>>shift;
+                            let opaque=mat!==1;
+                            if (shift) {
+                                const k=(side*n+v)*n+u;
+                                if (opaque) opaqueEdge[k]++;
+                                if (++filledEdge[k]!==faceArea) continue;
+                                opaque=opaqueEdge[k]===faceArea;
+                            }
+                            const id=base+du*u+dv*v;
+                            cells[id]=opaque ? 1<<24 : 2<<24;
+                            boundaryCells[boundaryCount++]=id;
                         }
                     }
                 }
-                const stride = [1, row, slab];
-                const directions = [-1, 1, -row, row, -slab, slab];
-                const faceArea = step * step;
-                // Each padding plane is overwritten, including empty cells.
-                for (let side = 0; side < 6; side++) {
-                    const axis = side >> 1, du = stride[(axis+1)%3], dv = stride[(axis+2)%3];
-                    const base = start + (side & 1 ? n : -1) * stride[axis];
-                    let k = side * n * n;
-                    for (let v = 0; v < n; v++) for (let u = 0; u < n; u++, k++) {
-                        cells[base + u*du + v*dv] = opaqueEdge[k] === faceArea ? 1 << 24
-                            : filledEdge[k] === faceArea ? 2 << 24 : 0;
-                    }
-                }
-                for (let i = 0; i < usedCount; i++) {
-                    const id = used[i], glass = (cells[id] >>> 24) === 2;
-                    let mask = 0;
-                    for (let f = 0; f < 6; f++) {
-                        const neighbour = cells[id + directions[f]] >>> 24;
-                        if (!neighbour || (neighbour === 2 && !glass)) mask |= 1 << f;
-                    }
-                    faces[id] = mask;
+                // Material zero exposes every face. Glass also exposes an adjacent opaque face.
+                function exposed(packed, mask) { return (mask >>> (packed>>>24)) & 1; }
+                for (let i=0; i<usedCount; i++) {
+                    const id=used[i], mask=(cells[id]>>>24)===2 ? 1 : 5;
+                    faces[id]=exposed(cells[id-1],mask) | (exposed(cells[id+1],mask)<<1)
+                        | (exposed(cells[id-row],mask)<<2) | (exposed(cells[id+row],mask)<<3)
+                        | (exposed(cells[id-slab],mask)<<4) | (exposed(cells[id+slab],mask)<<5);
                 }
 
                 // One instance is an oriented rectangle, with nine bytes of instance data.
                 const buffers = [null, null, null, null], lengths = [0,0,0,0];
                 for (let i = 0; i < usedCount; i++) {
                     const id = used[i], color = cells[id], mat = (color >>> 24) - 1;
-                    for (let f = 0; f < 6; f++) {
-                        const bit = 1 << f;
-                        if (!(faces[id] & bit)) continue;
+                    for (let remaining=faces[id]; remaining; remaining &= remaining-1) {
+                        const bit=remaining & -remaining, f=31-Math.clz32(bit);
                         const axis = f >> 1, du = stride[(axis+1)%3], dv = stride[(axis+2)%3];
                         let across = 1, down = 1;
                         // Individual neon voxels carry their own face highlight.
@@ -226,9 +227,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                                 }
                             }
                         }
-                        for (let v = 0; v < down; v++) {
-                            let p = id + v * dv;
-                            for (let u = 0; u < across; u++, p += du) faces[p] &= ~bit;
+                        if (across===1 && down===1) faces[id] &= ~bit;
+                        else for (let v=0; v<down; v++) {
+                            let p=id+v*dv;
+                            for (let u=0; u<across; u++, p+=du) faces[p] &= ~bit;
                         }
                         let out = buffers[mat], k = lengths[mat];
                         if (!out || k === out.length) {
@@ -250,6 +252,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     cells[id] = 0;
                     if (shift) w.best[id] = 0;
                 }
+                for (let i=0; i<boundaryCount; i++) cells[boundaryCells[i]]=0;
                 return buffers.map((buffer, m) => buffer ? buffer.subarray(0, lengths[m]) : null);
             };
         }
@@ -1710,6 +1713,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             extrudePreviewCache = null;
             for (const r of regions.values()) disposeSurfaces(r.meshes);
             regions.clear();
+            previousSurfaces.clear(); previousSurfaceBytes=0;
             resetWorkerChunks();
             pendingSurfaces.clear();
             touchedRegions.clear();
@@ -1734,6 +1738,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 }
             }
             for (const r of touchedRegions) {
+                forgetPreviousSurface(r);
                 if (softStroke?.handoff && !softStroke.handoff.has(r)) {
                     softStroke.handoff.set(r,r.meshes);
                     r.meshes=[];
@@ -1745,7 +1750,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     pendingSurfaces.add(r);
                 } else {
                     disposeSurfaces(r.meshes);
-                    r.meshes = []; r.drawn = r.revision; r.level = -1;
+                    r.meshes = []; r.batches=null; r.drawn = r.revision; r.level = -1;
                     pendingSurfaces.delete(r);
                 }
             }
@@ -1794,6 +1799,36 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             return mesh;
         }
         let worker = null, workerDisabled = false, surfaceJob = null, localMesher = null;
+        // Keep one previously displayed coarse mesh per region for common near/far round trips.
+        // The editable model and the worker's input snapshots have independent lifetimes.
+        const previousSurfaces = new Map();
+        const previousSurfaceLimit = 12*1024*1024;
+        let previousSurfaceBytes=0;
+        function forgetPreviousSurface(region) {
+            const entry=previousSurfaces.get(region);
+            if (!entry) return;
+            previousSurfaceBytes-=entry.bytes;
+            previousSurfaces.delete(region);
+        }
+        function rememberPreviousSurface(region) {
+            if (region.level<2 || region.drawn!==region.revision || !region.batches) return;
+            let bytes=0;
+            for (const batch of region.batches) if (batch) bytes+=batch.buffer.byteLength;
+            if (bytes>previousSurfaceLimit) return;
+            forgetPreviousSurface(region);
+            previousSurfaces.set(region,{level:region.level,revision:region.drawn,batches:region.batches,bytes});
+            previousSurfaceBytes+=bytes;
+            while (previousSurfaceBytes>previousSurfaceLimit || previousSurfaces.size>2048) {
+                forgetPreviousSurface(previousSurfaces.keys().next().value);
+            }
+        }
+        function takePreviousSurface(region) {
+            const entry=previousSurfaces.get(region);
+            if (!entry || entry.level!==region.target || entry.revision!==region.revision) return null;
+            forgetPreviousSurface(region);
+            return entry.batches;
+        }
+
         function acceptSurface(job, batches) {
             const r = job.region;
             // A different project may have opened while the worker was running.
@@ -1817,6 +1852,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 mesh.visible=!softStroke?.handoff?.has(r);
                 modelGroup.add(mesh);
             }
+            rememberPreviousSurface(r);
+            r.batches = job.level>=2 ? batches : null;
             r.meshes = replacement; r.level = job.level; r.drawn = job.revision;
             if (r.drawn === r.revision && r.level === r.target) pendingSurfaces.delete(r);
             else pendingSurfaces.add(r);
@@ -1915,17 +1952,26 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         }
         function pumpSurfaces() {
             if (surfaceJob || !pendingSurfaces.size || softStroke?.phase==='apply' || relaxStroke?.applying) return;
-            let next = null, best = Infinity;
-            for (const r of pendingSurfaces) {
-                // Display edits first, then fill visible regions, then refine them.
-                const edited = r.drawn >= 0 && r.drawn !== r.revision;
-                const rank = softStroke?.handoff?.has(r) && r.drawn<r.revision ? -1 : (r.visible ? 0 : 4) + (edited ? 0 : r.level < 0 ? 1 : 2);
-                const score = rank * 1e8 + Math.min(r.depth, 1e7);
-                if (score < best) { best = score; next = r; }
+            const deadline=performance.now()+1.5;
+            let next, job;
+            while (true) {
+                next = null;
+                let best = Infinity;
+                for (const r of pendingSurfaces) {
+                    // Display edits first, then fill visible regions, then refine them.
+                    const edited = r.drawn >= 0 && r.drawn !== r.revision;
+                    const rank = softStroke?.handoff?.has(r) && r.drawn<r.revision ? -1 : (r.visible ? 0 : 4) + (edited ? 0 : r.level < 0 ? 1 : 2);
+                    const score = rank * 1e8 + Math.min(r.depth, 1e7);
+                    if (score < best) { best = score; next = r; }
+                }
+                if (!next) return;
+                pendingSurfaces.delete(next);
+                job = {region: next, revision: next.revision, level: next.target};
+                const cached=takePreviousSurface(next);
+                if (!cached) break;
+                acceptSurface(job,cached);
+                if (!pendingSurfaces.size || performance.now()>=deadline) return;
             }
-            if (!next) return;
-            pendingSurfaces.delete(next);
-            const job = {region: next, revision: next.revision, level: next.target};
             if (!workerDisabled) {
                 try {
                     if (!worker) startSurfaceWorker();
@@ -2723,28 +2769,78 @@ function updatePlanePreview(start, end, isPainting) {
             polyPreviewMesh.material.color.setHex(paint ? 0x4facfe : 0xff0055);
         }
 
+        const linePreviewCache = {start:new THREE.Vector3(), end:new THREE.Vector3(), version:-1, count:0};
+
         function updateLinePreviewMesh(startPos, endPos, isPainting) {
-            const dist = startPos.distanceTo(endPos), steps = Math.min(600, Math.max(1, Math.ceil(dist / (VOXEL_SIZE * 0.25)))); 
-            let instCount = 0; const r = lineRadius() - 1, rSq = (r + 0.1) * (r + 0.1); 
-            const isInside = (dx, dy, dz) => strokeSettings.line.shape === 'sphere' ? (dx*dx + dy*dy + dz*dz <= rSq) : (Math.abs(dx) <= r && Math.abs(dy) <= r && Math.abs(dz) <= r);
-            fillVisited.clear(); let lastGx = Infinity, lastGy = Infinity, lastGz = Infinity;
-            for (let i = 0; i <= steps; i++) {
-                tempPos.lerpVectors(startPos, endPos, i / steps); 
-                const cx = Math.round(tempPos.x / VOXEL_SIZE), cy = Math.round(tempPos.y / VOXEL_SIZE), cz = Math.round(tempPos.z / VOXEL_SIZE);
-                if (cx !== lastGx || cy !== lastGy || cz !== lastGz) {
-                    for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) for (let dz = -r; dz <= r; dz++) {
-                        if (!isInside(dx, dy, dz)) continue;
-                        if (strokeSettings.line.volume === 'shell' && r > 0) { const sur = !isInside(dx+1,dy,dz)||!isInside(dx-1,dy,dz)||!isInside(dx,dy+1,dz)||!isInside(dx,dy-1,dz)||!isInside(dx,dy,dz+1)||!isInside(dx,dy,dz-1); if (!sur) continue; }
-                        const hash = (cx+dx + 32768) + (cy+dy + 32768) * 65536 + (cz+dz + 32768) * 4294967296;
-                        if (!fillVisited.has(hash)) { fillVisited.add(hash); if (instCount < 80000) { const mArr = linePreviewMesh.instanceMatrix.array; mArr[instCount*16+12] = cx+dx; mArr[instCount*16+13] = cy+dy; mArr[instCount*16+14] = cz+dz; instCount++; } }                    }
-                    lastGx = cx; lastGy = cy; lastGz = cz;
+            const attr = linePreviewMesh.instanceMatrix, cache = linePreviewCache;
+            const r = lineRadius()-1, {shape,volume} = strokeSettings.line;
+            if (isPainting) linePreviewMesh.material.color.copy(slotColors[activeMatSlot][activeColorSubSlot]);
+            else linePreviewMesh.material.color.setHex(0xff0055);
+            if (cache.version === attr.version && cache.r === r && cache.shape === shape && cache.volume === volume &&
+                cache.start.equals(startPos) && cache.end.equals(endPos)) {
+                linePreviewMesh.count = cache.count;
+                return;
+            }
+
+            const steps = Math.min(600, Math.max(1, Math.ceil(startPos.distanceTo(endPos)/(VOXEL_SIZE*.25))));
+            const shell = volume==='shell' && r>0, cap = attr.count, matrix = attr.array;
+            let count=0, lastX=Infinity, lastY=Infinity, lastZ=Infinity;
+            let stamp;
+            if (r) {
+                stamp={r, kernel:shape==='sphere' ? brushKernel(r,.1) : null};
+                const low=[], high=[];
+                for (const axis of ['z','x','y']) {
+                    const a=Math.round(startPos[axis]/VOXEL_SIZE), b=Math.round(endPos[axis]/VOXEL_SIZE);
+                    low.push(Math.min(a,b)-r); high.push(Math.max(a,b)+r);
+                }
+                linePreviewCoverage.begin(low,high);
+            }
+
+            function append(x,y,z) {
+                const i=count++ * 16;
+                matrix[i+12]=x; matrix[i+13]=y; matrix[i+14]=z;
+            }
+            function emitRow(x,y,from,to) {
+                for (let word=from>>5; word<=to>>5 && count<cap; word++) {
+                    const base=word*32;
+                    const mask=voxelWordMask(from,to,base);
+                    let bits=linePreviewCoverage.fresh(word,x,y,mask);
+                    while (bits && count<cap) {
+                        const bit=bits & -bits;
+                        append(x,y,base+31-Math.clz32(bit));
+                        bits^=bit;
+                    }
                 }
             }
-            linePreviewMesh.count = instCount; 
-            linePreviewMesh.instanceMatrix.clearUpdateRanges();
-            if (instCount > 0) linePreviewMesh.instanceMatrix.addUpdateRange(0, instCount * 16);
-            linePreviewMesh.instanceMatrix.needsUpdate = true;
-            if (isPainting) linePreviewMesh.material.color.copy(slotColors[activeMatSlot][activeColorSubSlot]); else linePreviewMesh.material.color.setHex(0xff0055);
+            // Keep the sampling and instance order used by the straight-line preview.
+            const sx=startPos.x, sy=startPos.y, sz=startPos.z;
+            const vx=endPos.x-sx, vy=endPos.y-sy, vz=endPos.z-sz;
+            for (let i=0; i<=steps && count<cap; i++) {
+                const t=i/steps;
+                const cx=Math.round((sx+vx*t)/VOXEL_SIZE), cy=Math.round((sy+vy*t)/VOXEL_SIZE), cz=Math.round((sz+vz*t)/VOXEL_SIZE);
+                if (cx===lastX && cy===lastY && cz===lastZ) continue;
+                lastX=cx; lastY=cy; lastZ=cz;
+                if (!r) { append(cx,cy,cz); continue; }
+                for (let dx=-r; dx<=r && count<cap; dx++) {
+                    const height=brushExtent(stamp,dx,0,false);
+                    for (let dy=-height; dy<=height && count<cap; dy++) {
+                        const outer=brushExtent(stamp,dx,dy,false);
+                        const inner=shell ? brushExtent(stamp,dx,dy,true) : -1;
+                        if (inner<0) emitRow(cx+dx,cy+dy,cz-outer,cz+outer);
+                        else {
+                            emitRow(cx+dx,cy+dy,cz-outer,cz-inner-1);
+                            emitRow(cx+dx,cy+dy,cz+inner+1,cz+outer);
+                        }
+                    }
+                }
+            }
+            if (r) linePreviewCoverage.end();
+            linePreviewMesh.count=count;
+            attr.clearUpdateRanges();
+            if (count) attr.addUpdateRange(0,count*16);
+            attr.needsUpdate=true;
+            cache.start.copy(startPos); cache.end.copy(endPos);
+            cache.r=r; cache.shape=shape; cache.volume=volume; cache.count=count; cache.version=attr.version;
         }
 
         let xrRight = null; let xrLeft = null;
@@ -6743,16 +6839,17 @@ if (cy >= 60 && cy <= 90) {
         // Cache one quadrant of a spherical stamp. A table entry is the last
         // included Z on a row; symmetry supplies the other seven octants.
         const brushKernels = new Map();
-        function brushKernel(radius) {
-            let kernel = brushKernels.get(radius);
+        function brushKernel(radius, padding=.4) {
+            const key=radius+padding;
+            let kernel = brushKernels.get(key);
             if (kernel) return kernel;
-            const width = radius + 2, squared = (radius + .4) ** 2;
+            const width = radius + 2, squared = (radius + padding) ** 2;
             kernel = new Int16Array(width * width).fill(-1);
             for (let x=0; x<=radius; x++) for (let y=0; y<=radius; y++) {
                 const left = squared - x*x - y*y;
                 if (left >= 0) kernel[x*width+y] = Math.floor(Math.sqrt(left));
             }
-            brushKernels.set(radius,kernel);
+            brushKernels.set(key,kernel);
             return kernel;
         }
 
@@ -7243,7 +7340,12 @@ if (cy >= 60 && cy <= 90) {
         const sheetAxes = [['x','y','z'], ['y','z','x'], ['z','x','y']];
         const sheetSpacing = VOXEL_SIZE * 0.15;
 
-        class SheetCoverage {
+        function voxelWordMask(low,high,base) {
+            const first=Math.max(0,low-base), last=Math.min(31,high-base);
+            return (-1<<first) & (-1>>>(31-last));
+        }
+
+        class VoxelCoverage {
             constructor() {
                 this.dense = new Uint32Array(0);
                 this.tiles = new Map();
@@ -7256,13 +7358,23 @@ if (cy >= 60 && cy <= 90) {
                 this.b0 = lo[2]-1;
                 this.words = ((hi[0]+1) >> 5) - this.word0 + 1;
                 this.rows = hi[1]-this.a0+2;
-                const count = this.words*this.rows*(hi[2]-this.b0+2);
+                this.planes=hi[2]-this.b0+2;
+                const count = this.words*this.rows*this.planes;
                 this.useDense = count<=65536;
                 if (this.useDense) {
                     if (this.dense.length<count) this.dense = new Uint32Array(2**Math.ceil(Math.log2(count)));
                     else this.dense.fill(0,0,count);
                 }
                 this.lastKey = NaN;
+            }
+            word(word,row,plane) {
+                if (this.useDense) {
+                    const col=word-this.word0, a=row-this.a0, b=plane-this.b0;
+                    if (col<0 || col>=this.words || a<0 || a>=this.rows || b<0 || b>=this.planes) return 0;
+                    return this.dense[col+this.words*(a+this.rows*b)];
+                }
+                const tile=this.tiles.get(chunkKey(word,row>>5,plane>>5));
+                return tile ? tile[(row&31) | ((plane&31)<<5)] : 0;
             }
             // Each word covers 32 consecutive cells on the major axis.
             // Return only the requested bits that have never been visited.
@@ -7298,7 +7410,9 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        const sheetCoverage = new SheetCoverage();
+        const sheetCoverage = new VoxelCoverage();
+        const linePreviewCoverage = new VoxelCoverage();
+        const lineInside = new VoxelCoverage();
         class SheetAxis {
             set(start, end, steps) {
                 this.start = start;
@@ -7395,8 +7509,7 @@ if (cy >= 60 && cy <= 90) {
                     // integer major coordinate in this interval is present.
                     for (let word=first>>5;; word+=dir) {
                         const base=word*32;
-                        const firstBit = Math.max(0, low - base), lastBit = Math.min(31, high - base);
-                        const mask = (-1 << firstBit) & (-1 >>> (31 - lastBit));
+                        const mask = voxelWordMask(low,high,base);
                         let fresh=sheetCoverage.fresh(word,a,b,mask);
                         while (fresh) {
                             const nextBit = dir > 0 ? fresh & -fresh : fresh;
@@ -7576,91 +7689,98 @@ if (cy >= 60 && cy <= 90) {
                 return -1;
             };
 
-            const seed=lineDrawMode==='sheet', rad=lineRadius(), matType=matTypes[activeMatSlot];
-            const validMap=seed ? null : new Map(), validCoords=[];
-            const nearbySeed=[];
-            if (seed) {
-                sheetCoverage.begin([minZ-rad,minX-rad,minY-rad],[maxZ+rad,maxX+rad,maxY+rad]);
-                for (let i=0; i<segCount; i++) {
-                    const seg=lineSegmentPool[i];
-                    seg.low=(seg.low || new THREE.Vector3()).copy(seg.A).min(seg.B);
-                    seg.high=(seg.high || new THREE.Vector3()).copy(seg.A).max(seg.B);
-                }
+            const rad=lineRadius(), matType=matTypes[activeMatSlot];
+            const shell=lineDrawMode!=='sheet' && strokeSettings.line.volume!=='solid' && rad!==1;
+            const low=[minZ-rad,minX-rad,minY-rad], high=[maxZ+rad,maxX+rad,maxY+rad];
+            const candidates=[];
+            for (let i=0; i<segCount; i++) {
+                const seg=lineSegmentPool[i];
+                seg.low=(seg.low || new THREE.Vector3()).copy(seg.A).min(seg.B);
+                seg.high=(seg.high || new THREE.Vector3()).copy(seg.A).max(seg.B);
             }
-            function testSheetSeed(gx,gy,fromZ,toZ) {
-                for (let gz=fromZ; gz<=toZ; gz++) {
-                    if (!sheetCoverage.fresh(gz>>5,gx,gy,1<<(gz&31))) continue;
-                    lineToolTestPos.set(gx*VOXEL_SIZE,gy*VOXEL_SIZE,gz*VOXEL_SIZE);
-                    const pathT=getStrokeInfo(lineToolTestPos);
-                    if (pathT===-1) continue;
-                    const color=getLineToolColor(gx,gy,gz,minX,maxX,minY,maxY,minZ,maxZ,pathT);
-                    setVoxel(gx,gy,gz,isPainting,color,matType);
+            function nearSegment(seg) {
+                if (segCount===1) return;
+                candidates.length=0;
+                // Allow for the sampled cube, grid rounding and all three oriented stroke tolerances.
+                const margin=(rad+1)*VOXEL_SIZE+2*rTol;
+                for (let j=0; j<segCount; j++) {
+                    const other=lineSegmentPool[j], a=seg.low, b=seg.high, c=other.low, d=other.high;
+                    if (other.u.lengthSq()>.99 && other.v.lengthSq()>.99 &&
+                        (a.x>d.x+margin || c.x>b.x+margin || a.y>d.y+margin || c.y>b.y+margin || a.z>d.z+margin || c.z>b.z+margin)) continue;
+                    candidates.push(other);
                 }
+                nearby=candidates; nearbyCount=candidates.length;
             }
-            function testStrokeRange(gx,gy,fromZ,toZ) {
-                for (let gz=fromZ; gz<=toZ; gz++) {
-                    const hash=(gx+32768)+(gy+32768)*65536+(gz+32768)*4294967296;
-                    if (validMap.has(hash)) continue;
-                    lineToolTestPos.set(gx*VOXEL_SIZE,gy*VOXEL_SIZE,gz*VOXEL_SIZE);
-                    const pathT=getStrokeInfo(lineToolTestPos);
-                    validMap.set(hash,pathT);
-                    if (pathT!==-1) validCoords.push(gx,gy,gz,hash,pathT);
-                }
+            function interiorWord(word,x,y,occupied) {
+                const left=(occupied<<1) | (lineInside.word(word-1,x,y)>>>31);
+                const right=(occupied>>>1) | (lineInside.word(word+1,x,y)<<31);
+                return left & right & lineInside.word(word,x-1,y) & lineInside.word(word,x+1,y)
+                    & lineInside.word(word,x,y-1) & lineInside.word(word,x,y+1);
             }
-            const testRange=seed ? testSheetSeed : testStrokeRange;
-            let lastX = Infinity, lastY = Infinity, lastZ = Infinity;
-            for (let i = 0; i < segCount; i++) {
-                const seg = lineSegmentPool[i];
-                if (seed) {
-                    nearbySeed.length=0;
-                    // Include the sampled cube, rounding at either end and all
-                    // three oriented stroke tolerances. Preserve original segment order.
-                    const margin=(rad+1)*VOXEL_SIZE+2*rTol;
-                    for (let j=0; j<segCount; j++) {
-                        const side=lineSegmentPool[j], a=seg.low, b=seg.high, c=side.low, d=side.high;
-                        if (side.u.lengthSq()>.99 && side.v.lengthSq()>.99 &&
-                            (a.x>d.x+margin || c.x>b.x+margin || a.y>d.y+margin || c.y>b.y+margin || a.z>d.z+margin || c.z>b.z+margin)) continue;
-                        nearbySeed.push(side);
+            function visitRow(x,y,from,to,applyShell) {
+                if (from>to) return;
+                for (let word=from>>5; word<=to>>5; word++) {
+                    const z0=word*32;
+                    const mask=voxelWordMask(from,to,z0);
+                    let bits=sheetCoverage.fresh(word,x,y,mask);
+                    if (!bits) continue;
+                    let inner=0, accepted=0;
+                    if (applyShell) {
+                        const occupied=lineInside.word(word,x,y);
+                        bits &= occupied;
+                        if (!bits) continue;
+                        inner=interiorWord(word,x,y,occupied);
+                        if (!isPainting) bits &= ~inner;
                     }
-                    nearby=nearbySeed; nearbyCount=nearby.length;
-                }
-                const steps = Math.max(2, Math.ceil(seg.L / (VOXEL_SIZE * 0.4)));
-                for (let s = 0; s <= steps; s++) {
-                    tempPos.lerpVectors(seg.A, seg.B, s / steps);
-                    const cx = Math.round(tempPos.x / VOXEL_SIZE), cy = Math.round(tempPos.y / VOXEL_SIZE), cz = Math.round(tempPos.z / VOXEL_SIZE);
-                    if (cx === lastX && cy === lastY && cz === lastZ) continue;
-                    // Every candidate in the previous cube already has its exact path result.
-                    for (let gx = cx-rad; gx <= cx+rad; gx++) for (let gy = cy-rad; gy <= cy+rad; gy++) {
-                        if (Math.abs(gx-lastX) <= rad && Math.abs(gy-lastY) <= rad) {
-                            testRange(gx,gy,cz-rad,Math.min(cz+rad,lastZ-rad-1));
-                            testRange(gx,gy,Math.max(cz-rad,lastZ+rad+1),cz+rad);
-                        } else testRange(gx,gy,cz-rad,cz+rad);
+                    while (bits) {
+                        const bit=bits & -bits, z=z0+31-Math.clz32(bit);
+                        bits^=bit;
+                        if (inner & bit) {
+                            // A painted hollow stroke clears existing material inside its wall.
+                            setVoxel(x,y,z,false,null);
+                            continue;
+                        }
+                        lineToolTestPos.set(x*VOXEL_SIZE,y*VOXEL_SIZE,z*VOXEL_SIZE);
+                        const pathT=getStrokeInfo(lineToolTestPos);
+                        if (pathT===-1) continue;
+                        if (shell && !applyShell) accepted |= bit;
+                        else {
+                            const color=isPainting ? getLineToolColor(x,y,z,minX,maxX,minY,maxY,minZ,maxZ,pathT) : null;
+                            setVoxel(x,y,z,isPainting,color,matType);
+                        }
                     }
-                    lastX = cx; lastY = cy; lastZ = cz;
+                    if (accepted) lineInside.fresh(word,x,y,accepted);
                 }
             }
-
-            if (seed) { sheetCoverage.end(); return; }
-            const isSolid = (strokeSettings.line.volume === 'solid' || lineRadius() === 1);
-            for (let i = 0, len = validCoords.length; i < len; i += 5) {
-                const gx = validCoords[i], gy = validCoords[i + 1], gz = validCoords[i + 2];
-                const hash = validCoords[i + 3], pathT = validCoords[i + 4];
-                const finalColor = getLineToolColor(gx, gy, gz, minX, maxX, minY, maxY, minZ, maxZ, pathT);
-                if (isSolid) {
-                    setVoxel(gx, gy, gz, isPainting, finalColor, matType);
-                } else {
-                    const isShell = (validMap.get(hash + 1) ?? -1) === -1 ||
-                                    (validMap.get(hash - 1) ?? -1) === -1 ||
-                                    (validMap.get(hash + 65536) ?? -1) === -1 ||
-                                    (validMap.get(hash - 65536) ?? -1) === -1 ||
-                                    (validMap.get(hash + 4294967296) ?? -1) === -1 ||
-                                    (validMap.get(hash - 4294967296) ?? -1) === -1;
-                    if (isShell) setVoxel(gx, gy, gz, isPainting, finalColor, matType);
-                    else if (isPainting) setVoxel(gx, gy, gz, false, null);
-                }
+            function walkStroke(applyShell) {
+                sheetCoverage.begin(low,high);
+                try {
+                    let lastX=Infinity, lastY=Infinity, lastZ=Infinity;
+                    for (let i=0; i<segCount; i++) {
+                        const seg=lineSegmentPool[i];
+                        nearSegment(seg);
+                        const steps=Math.max(2,Math.ceil(seg.L/(VOXEL_SIZE*.4)));
+                        for (let s=0; s<=steps; s++) {
+                            tempPos.lerpVectors(seg.A,seg.B,s/steps);
+                            const cx=Math.round(tempPos.x/VOXEL_SIZE), cy=Math.round(tempPos.y/VOXEL_SIZE), cz=Math.round(tempPos.z/VOXEL_SIZE);
+                            if (cx===lastX && cy===lastY && cz===lastZ) continue;
+                            for (let x=cx-rad; x<=cx+rad; x++) for (let y=cy-rad; y<=cy+rad; y++) {
+                                if (Math.abs(x-lastX)<=rad && Math.abs(y-lastY)<=rad) {
+                                    visitRow(x,y,cz-rad,Math.min(cz+rad,lastZ-rad-1),applyShell);
+                                    visitRow(x,y,Math.max(cz-rad,lastZ+rad+1),cz+rad,applyShell);
+                                } else visitRow(x,y,cz-rad,cz+rad,applyShell);
+                            }
+                            lastX=cx; lastY=cy; lastZ=cz;
+                        }
+                    }
+                } finally { sheetCoverage.end(); }
             }
+            if (shell) lineInside.begin(low,high);
+            try {
+                walkStroke(false);
+                if (shell) walkStroke(true);
+            } finally { if (shell) lineInside.end(); }
         }
-
 
 
         const EXTRUDE_NEIGHBORS_X = [0,1,0, 0,-1,0, 0,0,1, 0,0,-1];
