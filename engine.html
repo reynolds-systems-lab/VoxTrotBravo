@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.25 preview
+    VoxTrotBravo v4.26 preview
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.25 preview</title>
+    <title>VoxTrotBravo v4.26 preview</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -58,19 +58,19 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.25 preview</h2>
+        <h2>VoxTrotBravo v4.26 preview</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.25 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.26 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
                 <div class="command"><b>B · Right</b><span>Material and color controls</span></div>
                 <div class="command"><b>X · Left</b><span>Tool index · press X once to end an active Point Sheet</span></div>
-                <div class="command"><b>Y · Left</b><span>Studio / symmetry / arrays / files</span></div>
+                <div class="command"><b>Y · Left</b><span>Global menu · studio, symmetry, arrays and files</span></div>
                 <div class="command"><b>Triggers</b><span>Right to draw, select, smooth, or soft sculpt · left to erase/drop or pin a line start</span></div>
                 <div class="command"><b>Thumbsticks</b><span>Click for hue or saturation · horizontal adjusts it · vertical adjusts lightness</span></div>
                 <div class="command"><b>Grips</b><span>Move, scale and rotate the world</span></div>
@@ -4109,11 +4109,10 @@ if (cy >= 60 && cy <= 90) {
 
         // --- In-VR File Management & Virtual Prompt State ---
         let globalMenuMode = 'main'; // 'main', 'save', 'load'
-        let workspacePage='operate';
-        let globalActionTargets=[];
-        function globalButton(x,y,w,h,label,active,oldX,oldY){
+        const globalActionTargets=[];
+        function globalButton(x,y,w,h,label,active,action){
             drawButton(globalMenuCtx,x,y,w,h,label,active);
-            globalActionTargets.push({x,y,w,h,oldX,oldY});
+            globalActionTargets.push({x,y,w,h,action});
         }
         let vrFileName = 'project_1';
         let vrSaveLocation = 'both'; // 'both' (VR Storage + PC Downloads), 'idb' (VR Storage Only), 'folder' (Linked PC Folder)
@@ -4267,81 +4266,76 @@ if (cy >= 60 && cy <= 90) {
                 return;
             }
 
-            // Four focused pages. Each button dispatches into the untouched original handler.
-            globalActionTargets=[];
-            studioHeader(globalMenuCtx,'SYSTEM DECK','Y / WORKSPACE');
-            [['operate','01 STUDIO'],['mirror','02 SYMM'],['array','03 ARRAY'],['files','04 FILES']].forEach(([page,label],i)=>{
-                const x=17+i*124;
-                drawButton(globalMenuCtx,x,62,115,58,label,page===workspacePage);
-                globalActionTargets.push({x,y:62,w:115,h:58,tab:page});
-            });
-            function hint(t,y){globalMenuCtx.textAlign='left';globalMenuCtx.fillStyle=studioPalette.muted;globalMenuCtx.font='700 14px Consolas,monospace';globalMenuCtx.fillText(t,28,y,460);}
-            if(workspacePage==='operate'){
-                studioSection(globalMenuCtx,'CURRENT PROJECT',175);
-                hint(`TOOL / ${(studioTools.find(t=>t.id===activeTool)?.name||activeTool).toUpperCase()}`,221);
-                hint(`${totalActiveVoxels.toLocaleString()} VOXELS  ·  ${chunks.size.toLocaleString()} CHUNKS`,253);
-                studioSection(globalMenuCtx,'HISTORY',318);
-                globalButton(28,351,219,72,`UNDO (${undoStack.length})`,false,250,350);
-                globalButton(265,351,219,72,`REDO (${redoStack.length})`,false,400,350);
-                studioSection(globalMenuCtx,'RENDER DISPLAY',480);
-                globalButton(28,508,456,75,renderMode==='performance'?'AUTO DETAIL / USE FULL':'FULL DETAIL / USE AUTO',renderMode==='performance',100,350);
-                hint('AUTO REFINES THE SURFACE AS YOU ZOOM IN',622);
-                studioSection(globalMenuCtx,'ROTATION INCREMENTS',687);
-                globalButton(28,718,143,75,'1° FINE',rotationSnapStep===1,100,900);
-                globalButton(184,718,143,75,'5° MED',rotationSnapStep===5,230,900);
-                globalButton(340,718,144,75,'15° WIDE',rotationSnapStep===15,400,900);
-                hint('A / SELECT HAS +/- PER AXIS',833);
-                globalButton(28,855,219,78,'SAVE .VTB',false,100,535);
-                globalButton(265,855,219,78,'LOAD .VTB',false,350,535);
-            }else if(workspacePage==='mirror'){
-                studioSection(globalMenuCtx,'DRAW CONSTRAINTS',175);
-                globalButton(28,208,219,70,`VERTICAL: ${isVerticalLock?'ON':'OFF'}`,isVerticalLock,100,100);
-                globalButton(265,208,219,70,`CLEAR INSIDE: ${clearInterior?'ON':'OFF'}`,clearInterior,350,100);
-                studioSection(globalMenuCtx,'MIRROR AXES',331);
-                globalButton(28,365,143,73,`X: ${mirrorX?'ON':'OFF'}`,mirrorX,100,160);
-                globalButton(184,365,143,73,`Y: ${mirrorY?'ON':'OFF'}`,mirrorY,250,160);
-                globalButton(340,365,144,73,`Z: ${mirrorZ?'ON':'OFF'}`,mirrorZ,400,160);
-                studioSection(globalMenuCtx,'POLAR SYMMETRY',508);
-                globalButton(28,536,94,72,'- 1',false,70,235);
-                globalButton(136,536,241,72,`POLAR: ${polarSymmetry} / TOGGLE`,polarSymmetry>1,200,235);
-                globalButton(391,536,93,72,'+ 1',false,450,235);
-                hint('COMBINE MIRROR / POLAR / GRID ARRAYS',659);
-                studioSection(globalMenuCtx,'ORIGIN CONTROL',719);
-                globalButton(28,752,456,79,`DRAW FROM CENTER: ${drawFromCenter?'ON':'OFF'}`,drawFromCenter,150,290);
-                hint('THESE SETTINGS APPLY TO ALL TOOL TYPES.',865);
-            }else if(workspacePage==='array'){
-                studioSection(globalMenuCtx,'REPEATED GRID ARRAYS',174);
-                hint('STEP VALUES ARE VOXELS.',204);
-                [['X',gridCopyX,gridCopyXSpace,gridCopyXCopies,638],['Y',gridCopyY,gridCopyYSpace,gridCopyYCopies,698],['Z',gridCopyZ,gridCopyZSpace,gridCopyZCopies,758]].forEach(([axis,enabled,space,copies,oldY],i)=>{
-                    const y=234+i*224;
-                    globalButton(28,y,456,54,`ARRAY ${axis}: ${enabled?'ON':'OFF'}`,enabled,50,oldY);
-                    globalMenuCtx.textAlign='left';globalMenuCtx.fillStyle=studioPalette.muted;globalMenuCtx.font='700 12px Consolas,monospace';globalMenuCtx.fillText('SPACING',29,y+79);
-                    globalButton(28,y+90,70,47,'-16',false,100,oldY);
-                    globalButton(105,y+90,68,47,'-1',false,138,oldY);
-                    globalButton(181,y+90,150,47,`${space} VOX`,false,200,oldY);
-                    globalButton(338,y+90,68,47,'+1',false,270,oldY);
-                    globalButton(413,y+90,71,47,'+16',false,305,oldY);
-                    globalButton(28,y+148,91,46,'- COPY',false,345,oldY);
-                    globalButton(127,y+148,257,46,`REPEATS: ${copies}`,false,390,oldY);
-                    globalButton(392,y+148,92,46,'+ COPY',false,485,oldY);
-                });
-                hint('ARRAYS CAN RUN ON MORE THAN ONE AXIS.',969);
-            }else if(workspacePage==='files'){
-                studioSection(globalMenuCtx,'SAVE / LOAD',174);
-                globalButton(28,211,219,86,'SAVE .VTB',false,100,535);
-                globalButton(265,211,219,86,'LOAD .VTB',false,350,535);
-                hint('LINK PC FOLDER BEFORE ENTERING VR.',340);
-                studioSection(globalMenuCtx,'OBJ EXPORT',412);
-                globalButton(28,444,219,74,'BOXES',exportMode==='boxes',100,410);
-                globalButton(265,444,219,74,'MESH',exportMode==='mesh',350,410);
-                globalButton(28,548,456,90,'EXPORT .OBJ',false,100,475);
-                studioSection(globalMenuCtx,'SESSION',730);
-                globalButton(28,762,456,88,'EXIT VR',false,400,475);
-                hint('STANDARD .VTB FORMAT / UNCHANGED.',923);
+            globalActionTargets.length=0;
+            studioHeader(globalMenuCtx,'GLOBAL MENU','Y / WORKSPACE');
+            function readout(x,y,label,align='center',width=460) {
+                globalMenuCtx.textAlign=align; globalMenuCtx.textBaseline='middle';
+                globalMenuCtx.fillStyle=studioPalette.muted; globalMenuCtx.font='700 15px Consolas,monospace';
+                globalMenuCtx.fillText(label,x,y,width);
             }
-            globalMenuCtx.textAlign='center';globalMenuCtx.font='700 13px Consolas,monospace';globalMenuCtx.fillStyle=studioPalette.lime;
-            globalMenuCtx.fillText('X: TOOL INDEX   B: MATERIALS   A: OPTIONS',256,988,460);
-            if(vrStatusMsg){globalMenuCtx.fillStyle='#70353b';globalMenuCtx.fillText(vrStatusMsg,256,964,460);}
+            const toolName=studioTools.find(tool=>tool.id===activeTool)?.name || activeTool;
+            readout(23,61,toolName.toUpperCase(),'left',155);
+            readout(489,61,`${totalActiveVoxels.toLocaleString()} voxels · ${chunks.size.toLocaleString()} chunks`,'right',300);
+
+            studioSection(globalMenuCtx,'Studio',94);
+            globalButton(20,110,156,51,renderMode==='performance'?'DETAIL: AUTO':'DETAIL: FULL',renderMode==='performance',()=>{
+                renderMode=renderMode==='standard' ? 'performance' : 'standard';
+                nextSurfaceView=0;
+                if (hasSelection) updatePreviews();
+            });
+            globalButton(183,110,151,51,`UNDO (${undoStack.length})`,false,()=>{performUndo(); if(hasSelection) updatePreviews();});
+            globalButton(341,110,151,51,`REDO (${redoStack.length})`,false,()=>{performRedo(); if(hasSelection) updatePreviews();});
+
+            studioSection(globalMenuCtx,'Draw constraints',189);
+            globalButton(20,206,151,51,'VERTICAL LOCK',isVerticalLock,()=>{isVerticalLock=!isVerticalLock;});
+            globalButton(180,206,151,51,'CLEAR INSIDE',clearInterior,()=>{clearInterior=!clearInterior;});
+            globalButton(340,206,152,51,'FROM CENTER',drawFromCenter,()=>{drawFromCenter=!drawFromCenter;});
+
+            studioSection(globalMenuCtx,'Symmetry',284);
+            globalButton(20,301,151,51,'MIRROR X',mirrorX,()=>{mirrorX=!mirrorX; updateActiveSymmetries();});
+            globalButton(180,301,151,51,'MIRROR Y',mirrorY,()=>{mirrorY=!mirrorY; updateActiveSymmetries();});
+            globalButton(340,301,152,51,'MIRROR Z',mirrorZ,()=>{mirrorZ=!mirrorZ; updateActiveSymmetries();});
+            globalButton(20,362,74,50,'−',false,()=>{polarSymmetry=Math.max(1,polarSymmetry-1); updatePolarArrays();});
+            globalButton(103,362,306,50,`POLAR: ${polarSymmetry===1?'OFF':polarSymmetry+'-FOLD'}`,polarSymmetry>1,()=>{
+                polarSymmetry=polarSymmetry===1 ? 4 : 1; updatePolarArrays();
+            });
+            globalButton(418,362,74,50,'+',false,()=>{polarSymmetry=Math.min(16,polarSymmetry+1); updatePolarArrays();});
+
+            studioSection(globalMenuCtx,'Rotation snap',438);
+            [1,5,15].forEach((step,i)=>globalButton(20+160*i,455,151,47,`${step}°`,rotationSnapStep===step,()=>setRotationSnapStep(step)));
+
+            studioSection(globalMenuCtx,'Grid arrays',533);
+            readout(44,560,'AXIS'); readout(213,560,'SPACING · VOXELS'); readout(425,560,'COPIES');
+            function arrayRow(y,axis,enabled,spacing,copies,set) {
+                function change(on,step,count) {
+                    set(on,Math.max(-100,Math.min(100,step)),Math.max(1,Math.min(20,count)));
+                    updateActiveSymmetries();
+                }
+                globalButton(20,y,48,55,axis,enabled,()=>change(!enabled,spacing,copies));
+                globalButton(77,y,54,55,'−16',false,()=>change(enabled,spacing-16,copies));
+                globalButton(135,y,47,55,'−1',false,()=>change(enabled,spacing-1,copies));
+                readout(211,y+27,String(spacing),'center',51);
+                globalButton(240,y,47,55,'+1',false,()=>change(enabled,spacing+1,copies));
+                globalButton(291,y,54,55,'+16',false,()=>change(enabled,spacing+16,copies));
+                globalButton(359,y,48,55,'−',false,()=>change(enabled,spacing,copies-1));
+                readout(425,y+27,String(copies),'center',32);
+                globalButton(444,y,48,55,'+',false,()=>change(enabled,spacing,copies+1));
+            }
+            arrayRow(577,'X',gridCopyX,gridCopyXSpace,gridCopyXCopies,(on,step,count)=>{gridCopyX=on;gridCopyXSpace=step;gridCopyXCopies=count;});
+            arrayRow(639,'Y',gridCopyY,gridCopyYSpace,gridCopyYCopies,(on,step,count)=>{gridCopyY=on;gridCopyYSpace=step;gridCopyYCopies=count;});
+            arrayRow(701,'Z',gridCopyZ,gridCopyZSpace,gridCopyZCopies,(on,step,count)=>{gridCopyZ=on;gridCopyZSpace=step;gridCopyZCopies=count;});
+
+            studioSection(globalMenuCtx,'Project files',783);
+            globalButton(20,800,230,53,'SAVE .VTB',false,()=>{vrStatusMsg=''; refreshVRFileList(); globalMenuMode='save';});
+            globalButton(262,800,230,53,'LOAD .VTB',false,()=>{vrStatusMsg=''; vrFilePage=0; refreshVRFileList(); globalMenuMode='load';});
+            globalButton(20,864,139,52,'OBJ: BOXES',exportMode==='boxes',()=>{exportMode='boxes';});
+            globalButton(165,864,139,52,'OBJ: MESH',exportMode==='mesh',()=>{exportMode='mesh';});
+            globalButton(315,864,177,52,'EXPORT .OBJ',false,exportToOBJ);
+            globalButton(361,940,131,49,'EXIT VR',false,()=>{
+                const session=renderer.xr.getSession();
+                if (session) session.end().catch(console.warn);
+            });
+            if (vrStatusMsg) readout(23,964,vrStatusMsg,'left',325);
             globalMenuTexture.needsUpdate=true;
         }
 
@@ -4429,86 +4423,12 @@ if (cy >= 60 && cy <= 90) {
                 return;
             }
 
-            const target=globalActionTargets.find(t=>cx>=t.x&&cx<=t.x+t.w&&cy>=t.y&&cy<=t.y+t.h);
-            if(!target)return;
-            if(target.tab){workspacePage=target.tab;globalMenuNeedsUpdate=true;return;}
-            // Dispatch into preserved settings behavior, including saving, symmetry and array operations.
-            cx=target.oldX;cy=target.oldY;
-            if(cy>=874&&cy<=930) {
-                if(cx>=40&&cx<=172) setRotationSnapStep(1);
-                else if(cx>=190&&cx<=322) setRotationSnapStep(5);
-                else if(cx>=340&&cx<=472) setRotationSnapStep(15);
-                return;
-            }
-            if (cy >= 70 && cy <= 120) { if (cx >= 40 && cx <= 240) isVerticalLock = !isVerticalLock; if (cx >= 272 && cx <= 472) clearInterior = !clearInterior; }
-            if (cy >= 140 && cy <= 190) { if (cx >= 40 && cx <= 178) { mirrorX = !mirrorX; updateActiveSymmetries(); } if (cx >= 187 && cx <= 325) { mirrorY = !mirrorY; updateActiveSymmetries(); } if (cx >= 334 && cx <= 472) { mirrorZ = !mirrorZ; updateActiveSymmetries(); } }
-            if (cy >= 210 && cy <= 260) { if (cx >= 40 && cx <= 90) polarSymmetry = Math.max(1, polarSymmetry - 1); if (cx >= 422 && cx <= 472) polarSymmetry = Math.min(16, polarSymmetry + 1); if (cx >= 100 && cx <= 412) polarSymmetry = polarSymmetry === 1 ? 4 : 1; updatePolarArrays(); }
-            
-            if (cy >= 270 && cy <= 315) drawFromCenter = !drawFromCenter;
-            if (cy >= 330 && cy <= 375) {
-                if (cx >= 40 && cx <= 180) {
-                    renderMode = renderMode === 'standard' ? 'performance' : 'standard';
-                    nextSurfaceView = 0;
-                }
-                if (cx >= 187 && cx <= 327) performUndo();
-                if (cx >= 334 && cx <= 474) performRedo();
-                if (hasSelection) updatePreviews();
-            }
-            if (cy >= 390 && cy <= 435) { if (cx >= 40 && cx <= 240) exportMode = 'boxes'; if (cx >= 272 && cx <= 472) exportMode = 'mesh'; }
-            if (cy >= 450 && cy <= 500) {
-                if (cx >= 40 && cx <= 320) exportToOBJ();
-                if (cx >= 330 && cx <= 472) {
-                    const session = renderer.xr.getSession();
-                    if (session) session.end().catch(console.warn);
-                }
-            }
-            if (cy >= 510 && cy <= 555) {
-                if (cx >= 40 && cx <= 240) {
-                    vrStatusMsg = '';
-                    refreshVRFileList();
-                    globalMenuMode = 'save';
-                }
-                if (cx >= 272 && cx <= 472) {
-                    vrStatusMsg = '';
-                    vrFilePage = 0;
-                    refreshVRFileList();
-                    globalMenuMode = 'load';
-                }
-            }
-
-            let arrayChanged = false;
-            if (cy >= 615 && cy <= 660) {
-                if (cx >= 20 && cx <= 80) { gridCopyX = !gridCopyX; arrayChanged = true; }
-                if (cx >= 85 && cx <= 120) { gridCopyXSpace = Math.max(-100, gridCopyXSpace - 16); arrayChanged = true; }
-                if (cx >= 125 && cx <= 150) { gridCopyXSpace = Math.max(-100, gridCopyXSpace - 1); arrayChanged = true; }
-                if (cx >= 255 && cx <= 280) { gridCopyXSpace = Math.min(100, gridCopyXSpace + 1); arrayChanged = true; }
-                if (cx >= 285 && cx <= 320) { gridCopyXSpace = Math.min(100, gridCopyXSpace + 16); arrayChanged = true; }
-                if (cx >= 330 && cx <= 360) { gridCopyXCopies = Math.max(1, gridCopyXCopies - 1); arrayChanged = true; }
-                if (cx >= 470 && cx <= 500) { gridCopyXCopies = Math.min(20, gridCopyXCopies + 1); arrayChanged = true; }
-            }
-            if (cy >= 675 && cy <= 720) {
-                if (cx >= 20 && cx <= 80) { gridCopyY = !gridCopyY; arrayChanged = true; }
-                if (cx >= 85 && cx <= 120) { gridCopyYSpace = Math.max(-100, gridCopyYSpace - 16); arrayChanged = true; }
-                if (cx >= 125 && cx <= 150) { gridCopyYSpace = Math.max(-100, gridCopyYSpace - 1); arrayChanged = true; }
-                if (cx >= 255 && cx <= 280) { gridCopyYSpace = Math.min(100, gridCopyYSpace + 1); arrayChanged = true; }
-                if (cx >= 285 && cx <= 320) { gridCopyYSpace = Math.min(100, gridCopyYSpace + 16); arrayChanged = true; }
-                if (cx >= 330 && cx <= 360) { gridCopyYCopies = Math.max(1, gridCopyYCopies - 1); arrayChanged = true; }
-                if (cx >= 470 && cx <= 500) { gridCopyYCopies = Math.min(20, gridCopyYCopies + 1); arrayChanged = true; }
-            }
-            if (cy >= 735 && cy <= 780) {
-                if (cx >= 20 && cx <= 80) { gridCopyZ = !gridCopyZ; arrayChanged = true; }
-                if (cx >= 85 && cx <= 120) { gridCopyZSpace = Math.max(-100, gridCopyZSpace - 16); arrayChanged = true; }
-                if (cx >= 125 && cx <= 150) { gridCopyZSpace = Math.max(-100, gridCopyZSpace - 1); arrayChanged = true; }
-                if (cx >= 255 && cx <= 280) { gridCopyZSpace = Math.min(100, gridCopyZSpace + 1); arrayChanged = true; }
-                if (cx >= 285 && cx <= 320) { gridCopyZSpace = Math.min(100, gridCopyZSpace + 16); arrayChanged = true; }
-                if (cx >= 330 && cx <= 360) { gridCopyZCopies = Math.max(1, gridCopyZCopies - 1); arrayChanged = true; }
-                if (cx >= 470 && cx <= 500) { gridCopyZCopies = Math.min(20, gridCopyZCopies + 1); arrayChanged = true; }
-            }
-            if (arrayChanged) {
-                updateActiveSymmetries();
-            }
-
-            globalMenuNeedsUpdate = true;
+            const target=globalActionTargets.find(t=>cx>=t.x && cx<t.x+t.w && cy>=t.y && cy<t.y+t.h);
+            if (!target) return;
+            target.action();
+            // Refresh labels and hit targets together, including the first click in a file dialog.
+            updateGlobalMenuTexture();
+            globalMenuNeedsUpdate=false;
         }
         let leftMenuNeedsUpdate = true, rightMenuNeedsUpdate = true, colorMenuNeedsUpdate = true, globalMenuNeedsUpdate = true, lastMenuUpdateTime = 0, lastColorJoystickUpdateTime = 0; 
 
@@ -8132,10 +8052,17 @@ if (cy >= 60 && cy <= 90) {
         // neighbouring runs the same half-open boundaries, even on a long tilt.
         function makeFormTurn(pose) {
             const m=new THREE.Matrix4().makeRotationFromQuaternion(pose.rotation).elements;
-            const clean=n=>Math.abs(n-Math.round(n))<1e-12 ? Math.round(n) : n;
-            const rows=[0,1,2].map(i=>[clean(m[i]),clean(m[i+4]),clean(m[i+8])]);
-            const pivot=pose.pivot.toArray().map(n=>Math.round(n/VOXEL_SIZE));
-            const gridTurn=rows.every(row=>row.every(Number.isInteger));
+            const rows=[0,1,2].map(i=>[m[i],m[i+4],m[i+8]]);
+            return formGridTurn(rows,pose.pivot.toArray().map(n=>Math.round(n/VOXEL_SIZE)));
+        }
+        function cleanFormAxis(n) {
+            return Math.abs(n-Math.round(n))<1e-12 ? Math.round(n) : n;
+        }
+        function formGridTurn(basis,pivot) {
+            const rows=basis.map(row=>row.map(cleanFormAxis));
+            const origin=pivot.map(Math.round), offset=pivot.map((n,i)=>n-origin[i]);
+            const localOffset=[0,1,2].map(i=>offset[0]*rows[0][i]+offset[1]*rows[1][i]+offset[2]*rows[2][i]);
+            const gridTurn=offset.every(n=>n===0) && rows.every(row=>row.every(Number.isInteger));
             const sweeps=[0,1,2].map(w=>{
                 const u=(w+1)%3, v=(w+2)%3;
                 let d=0;
@@ -8146,7 +8073,7 @@ if (cy >= 60 && cy <= 90) {
                 return {w,u,v,d,a,b,rd,ra,rb,ratioA,ratioB,padD:(Math.abs(rd[0])+Math.abs(rd[1])+Math.abs(rd[2]))*.5,
                     padA:padding(ra,ratioA),padB:padding(rb,ratioB)};
             });
-            return {rows,pivot,gridTurn,sweeps,cell:[0,0,0],low:[0,0,0],high:[0,0,0]};
+            return {rows,pivot,origin,offset,localOffset,gridTurn,sweeps,cell:[0,0,0],low:[0,0,0],high:[0,0,0]};
         }
         function turnedBounds(turn,lo,hi,padding) {
             const mid=lo.map((n,i)=>(n+hi[i])*.5),rad=lo.map((n,i)=>(hi[i]-n)*.5+padding);
@@ -8168,12 +8095,12 @@ if (cy >= 60 && cy <= 90) {
             }
             return false;
         }
-        function* turnedRun(f,w,i,j,lo,hi,slot,constant) {
-            const turn=f.turn, origin=turn.pivot, cell=turn.cell;
+        function* turnedRun(f,w,i,j,lo,hi,slot,constant,classify) {
+            const turn=f.turn, origin=turn.origin, cell=turn.cell;
             const {u,v,d,a,b,rd,ra,rb,ratioA,ratioB,padD,padA,padB}=turn.sweeps[w];
             const ink=slot>=0 && f.paint ? f.inks[slot] : null;
             const fixed=constant===undefined ? (ink ? ink.fixed : 0) : constant;
-            const midD=rd[u]*i+rd[v]*j,midA=ra[u]*i+ra[v]*j,midB=rb[u]*i+rb[v]*j;
+            const midD=turn.offset[d]+rd[u]*i+rd[v]*j, midA=turn.offset[a]+ra[u]*i+ra[v]*j, midB=turn.offset[b]+rb[u]*i+rb[v]*j;
             const sparse=!ink && (f.direct || f.mirror);
             if (!ink && totalActiveVoxels===0) return;
             if (turn.gridTurn && !sparse) {
@@ -8210,13 +8137,18 @@ if (cy >= 60 && cy <= 90) {
                 const b0=Math.ceil(centerB-padB-eps),b1=Math.floor(centerB+padB+eps);
                 for(let h=a0;h<=a1;h++) {
                     cell[a]=origin[a]+h;
-                    const cu=depth*rd[u]+h*ra[u],cv=depth*rd[v]+h*ra[v],cw=depth*rd[w]+h*ra[w];
+                    const cu=depth*rd[u]+h*ra[u]-turn.localOffset[u], cv=depth*rd[v]+h*ra[v]-turn.localOffset[v],
+                        cw=depth*rd[w]+h*ra[w]-turn.localOffset[w];
                     for(let k=b0;k<=b1;k++) {
-                        if (formRound(cu+k*rb[u])!==i || formRound(cv+k*rb[v])!==j) continue;
-                        const along=formRound(cw+k*rb[w]);
+                        const localU=cu+k*rb[u], localV=cv+k*rb[v], localW=cw+k*rb[w];
+                        if (formRound(localU)!==i || formRound(localV)!==j) continue;
+                        const along=formRound(localW);
                         if (along<lo || along>hi) continue;
+                        const action=classify ? classify(i,j,localU,localV,localW) : slot;
+                        if (action===FORM_SKIP) continue;
                         cell[b]=origin[b]+k;
-                        const x=cell[0],y=cell[1],z=cell[2],state=fixed===null ? ink.at(x,y,z) : fixed;
+                        const x=cell[0],y=cell[1],z=cell[2];
+                        const state=action===FORM_ERASE ? 0 : fixed===null ? ink.at(x,y,z) : fixed;
                         if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
                     }
                 }
@@ -8318,9 +8250,9 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        function* formSpan(f,x,y,lo,hi,slot) {
+        function* formSpan(f,x,y,lo,hi,slot,classify) {
             if (slot===FORM_SKIP || lo>hi) return;
-            if (f.turn) { yield* turnedRun(f,2,x,y,lo,hi,slot); return; }
+            if (f.turn) { yield* turnedRun(f,2,x,y,lo,hi,slot,undefined,classify); return; }
             const ink = slot>=0 && f.paint ? f.inks[slot] : null;
             const fixed = ink ? ink.fixed : 0;
             if (!ink && f.occupied) {
@@ -8436,6 +8368,50 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function sphereForm(f,b) {
+            const solid=sphereMode==='solid', clear=f.paint && clearInterior;
+            prepareFormWriter(f,b.lo,b.hi);
+            if (solid) {
+                const guaranteed=b.lo.reduce((n,lo,i)=>{
+                    const radius=(b.hi[i]-lo)/2, center=lo+radius;
+                    return n*Math.max(0,Math.floor(center+radius/2)-Math.ceil(center-radius/2)+1);
+                },1);
+                checkDenseForm(f,guaranteed);
+            }
+            if (!f.syms.some(s=>s.p && Math.min(Math.abs(s.sin),Math.abs(s.cos))>1e-10))
+                return sphereRuns(f,b,solid,clear);
+            // A non-cardinal polar copy also rotates the grid. Apply both rotations before
+            // sampling so a watertight wrist-tilted shell cannot be perforated by a second pass.
+            return (function*(){
+                for (const sym of f.syms) {
+                    const copy=sphereCopyWriter(f,sym,b);
+                    yield* sphereRuns(copy,b,solid,clear);
+                    yield;
+                }
+            })();
+        }
+        function sphereCopyWriter(f,s,b) {
+            const length=Math.hypot(s.cos,s.sin), cos=cleanFormAxis(s.cos/length), sin=cleanFormAxis(s.sin/length);
+            const rotate=(x,y,z)=>[cos*s.sx*x+sin*s.sz*z,s.sy*y,-sin*s.sx*x+cos*s.sz*z];
+            const rows=f.turn?.rows || [[1,0,0],[0,1,0],[0,0,1]], p=f.turn?.pivot || [0,0,0];
+            const basis=[[],[],[]];
+            for (let i=0;i<3;i++) {
+                const column=rotate(rows[0][i],rows[1][i],rows[2][i]);
+                for (let axis=0;axis<3;axis++) basis[axis][i]=column[axis];
+            }
+            const start=s.lockedStartG || ZERO_GRID_POS, origin=f.origin;
+            const q=rotate(p[0]-origin.x,p[1]-origin.y,p[2]-origin.z);
+            q[0]+=start.x+s.tx; q[1]+=start.y+s.ty; q[2]+=start.z+s.tz;
+            const turn=formGridTurn(basis,q);
+            const [low,high]=turnedBounds(turn,b.lo,b.hi,.5);
+            checkFormBounds(low.map(n=>Math.ceil(n-2e-9)),high.map(n=>Math.floor(n+2e-9)));
+            // Gradients and textures follow their source copy through mirrors and arrays.
+            const inks=f.inks.map(ink=>ink.fixed!==null ? ink : {fixed:null,at:(x,y,z)=>ink.at(
+                formRound(p[0]+s.sx*(cos*(x-q[0])-sin*(z-q[2]))),
+                formRound(p[1]+s.sy*(y-q[1])),
+                formRound(p[2]+s.sz*(sin*(x-q[0])+cos*(z-q[2]))))});
+            return {turn,paint:f.paint,inks,direct:true,mirror:false,write:writeVoxelState,occupied:occupiedColumn,ticks:0};
+        }
+        function sphereRuns(f,b,solid,clear) {
             const {lo,hi}=b, c=hi.map((n,i)=>(lo[i]+n)/2), r=hi.map((n,i)=>(n-lo[i])/2);
             // The nearest layer is zero on each normalized axis; the end layer is one.
             // Even spans have two equally near center cells. One/two-cell axes stay drawable.
@@ -8446,9 +8422,6 @@ if (cy >= 60 && cy <= 90) {
                 const d=n-c[i];
                 return denom[i] ? (d*d-nearest2[i])/denom[i] : 0;
             }
-            const solid=sphereMode==='solid', clear=f.paint && clearInterior;
-            prepareFormWriter(f,lo,hi);
-            if (solid) checkDenseForm(f,c.reduce((n,v,i)=>n*Math.max(0,Math.floor(v+r[i]/2)-Math.ceil(v-r[i]/2)+1),1));
             function farZ(x,y) {
                 if (x<lo[0] || x>hi[0] || y<lo[1] || y>hi[1]) return -Infinity;
                 const xy=axisTerm(0,x)+axisTerm(1,y);
@@ -8459,6 +8432,24 @@ if (cy >= 60 && cy <= 90) {
                 if (xy+axisTerm(2,z)>tolerance) z--;
                 return z>=c[2] ? z : -Infinity;
             }
+            // A tilted shell is the exposed layer of the solid on the destination grid.
+            // A model-axis step changes each inverse-rounded local coordinate by at most one.
+            // Nine source-column extents therefore cover all six model-grid face neighbours.
+            const heights=!solid && f.turn && !f.turn.gridTurn ? new Float64Array(9) : null;
+            const twiceCenterZ=lo[2]+hi[2];
+            function neighbourInside(x,y,z,baseX,baseY) {
+                const top=heights[(formRound(x)-baseX+1)*3+formRound(y)-baseY+1];
+                const layer=formRound(z);
+                return layer<=top && layer>=twiceCenterZ-top;
+            }
+            function boundarySlot(baseX,baseY,x,y,z) {
+                for (const [dx,dy,dz] of f.turn.rows) {
+                    if (!neighbourInside(x+dx,y+dy,z+dz,baseX,baseY) ||
+                        !neighbourInside(x-dx,y-dy,z-dz,baseX,baseY)) return 0;
+                }
+                return clear ? FORM_ERASE : FORM_SKIP;
+            }
+            const classify=heights ? boundarySlot : undefined;
             return (function*(){
                 for (let x=lo[0]; x<=hi[0]; x++) {
                     for (let y=lo[1]; y<=hi[1]; y++) {
@@ -8467,12 +8458,25 @@ if (cy >= 60 && cy <= 90) {
                         if (outer===-Infinity) continue;
                         const first=2*c[2]-outer;
                         if (solid) { yield* formSpan(f,x,y,first,outer,0); continue; }
-                        const inner=Math.min(outer-1,farZ(x+(x<c[0] ? -1 : 1),y),farZ(x,y+(y<c[1] ? -1 : 1)));
-                        if (inner<c[2]) { yield* formSpan(f,x,y,first,outer,0); continue; }
+                        let inner;
+                        if (heights) {
+                            // Only the band within one local cell of the surface needs testing.
+                            // The deep interior can still be skipped, or erased in sparse runs.
+                            inner=outer-1;
+                            let column=0;
+                            for (let dx=-1; dx<=1; dx++) for (let dy=-1; dy<=1; dy++) {
+                                const top=dx===0 && dy===0 ? outer : farZ(x+dx,y+dy);
+                                heights[column++]=top;
+                                inner=Math.min(inner,top-1);
+                            }
+                        } else {
+                            inner=Math.min(outer-1,farZ(x+(x<c[0] ? -1 : 1),y),farZ(x,y+(y<c[1] ? -1 : 1)));
+                        }
+                        if (inner<c[2]) { yield* formSpan(f,x,y,first,outer,0,classify); continue; }
                         const innerFirst=2*c[2]-inner;
-                        yield* formSpan(f,x,y,first,innerFirst-1,0);
+                        yield* formSpan(f,x,y,first,innerFirst-1,0,classify);
                         if (clear) yield* formSpan(f,x,y,innerFirst,inner,FORM_ERASE);
-                        yield* formSpan(f,x,y,inner+1,outer,0);
+                        yield* formSpan(f,x,y,inner+1,outer,0,classify);
                     }
                 }
             })();
