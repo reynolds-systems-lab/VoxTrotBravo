@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.23
+    VoxTrotBravo v4.25 preview
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.23</title>
+    <title>VoxTrotBravo v4.25 preview</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -58,13 +58,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.23</h2>
+        <h2>VoxTrotBravo v4.25 preview</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.23</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.25 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -99,6 +99,11 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         // The worker receives snapshots. The editable chunk arrays always stay on the main thread.
         function createSurfaceMesher() {
             const storage = new Map();
+            // Each of the six low bits represents one exposed side of a cell.
+            const sidesPerMask = new Uint8Array(64);
+            for (let mask = 1; mask < sidesPerMask.length; mask++) {
+                sidesPerMask[mask] = 1 + sidesPerMask[mask & (mask - 1)];
+            }
             function scratch(shift, width) {
                 if (storage.has(shift)) return storage.get(shift);
                 const n = width >> shift, volume = (n + 2) ** 3;
@@ -124,6 +129,32 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 }
                 storage.set(shift, work);
                 return work;
+            }
+
+            // Bounds are in the same region-local corner coordinates as the face records.
+            function batchBounds(data, sources, material) {
+                const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+                function include(x, y, z, right, top, back) {
+                    bounds[0] = Math.min(bounds[0], x);     bounds[3] = Math.max(bounds[3], right);
+                    bounds[1] = Math.min(bounds[1], y);     bounds[4] = Math.max(bounds[4], top);
+                    bounds[2] = Math.min(bounds[2], z);     bounds[5] = Math.max(bounds[5], back);
+                }
+                // Cap the extra pass for noisy materials. Every detail cell fits its
+                // 32³ source chunk, including the coarsest 16³ cells at region seams.
+                if (data.length > 1024 * 9) {
+                    for (const {x, y, z, layers} of sources) {
+                        if (layers[material]?.indices.length) include(x,y,z,x+32,y+32,z+32);
+                    }
+                    return bounds;
+                }
+                for (let i=0; i<data.length; i+=9) {
+                    const x=data[i], y=data[i+1], z=data[i+2], axis=data[i+3]>>1;
+                    const u=data[i+4], v=data[i+5];
+                    if (axis===0) include(x,y,z,x,y+u,z+v);
+                    else if (axis===1) include(x,y,z,x+v,y,z+u);
+                    else include(x,y,z,x+u,y+v,z);
+                }
+                return bounds;
             }
 
             return function buildSurface({width, shift, sources, borders}) {
@@ -201,17 +232,26 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 }
                 // Material zero exposes every face. Glass also exposes an adjacent opaque face.
                 function exposed(packed, mask) { return (mask >>> (packed>>>24)) & 1; }
+                // A merged rectangle consumes at least one of these unit faces.
+                // Count them in this pass to avoid growing and copying buffers during emission.
+                const exposedSides = [0, 0, 0, 0];
                 for (let i=0; i<usedCount; i++) {
-                    const id=used[i], mask=(cells[id]>>>24)===2 ? 1 : 5;
+                    const id = used[i], mat = (cells[id] >>> 24) - 1;
+                    const mask = mat === 1 ? 1 : 5;
                     faces[id]=exposed(cells[id-1],mask) | (exposed(cells[id+1],mask)<<1)
                         | (exposed(cells[id-row],mask)<<2) | (exposed(cells[id+row],mask)<<3)
                         | (exposed(cells[id-slab],mask)<<4) | (exposed(cells[id+slab],mask)<<5);
+                    exposedSides[mat] += sidesPerMask[faces[id]];
                 }
 
                 // One instance is an oriented rectangle, with nine bytes of instance data.
-                const buffers = [null, null, null, null], lengths = [0,0,0,0];
+                const buffers = exposedSides.map(count => count ? new Uint8Array(9 * count) : null);
+                const lengths = [0, 0, 0, 0];
                 for (let i = 0; i < usedCount; i++) {
                     const id = used[i], color = cells[id], mat = (color >>> 24) - 1;
+                    if (!faces[id]) continue;
+                    const q = id - start;
+                    const x = (q % row) * step, y = (Math.floor(q / row) % row) * step, z = Math.floor(q / slab) * step;
                     for (let remaining=faces[id]; remaining; remaining &= remaining-1) {
                         const bit=remaining & -remaining, f=31-Math.clz32(bit);
                         const axis = f >> 1, du = stride[(axis+1)%3], dv = stride[(axis+2)%3];
@@ -232,16 +272,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                             let p=id+v*dv;
                             for (let u=0; u<across; u++, p+=du) faces[p] &= ~bit;
                         }
-                        let out = buffers[mat], k = lengths[mat];
-                        if (!out || k === out.length) {
-                            const next = new Uint8Array(out ? out.length * 2 : 9 * 256);
-                            if (out) next.set(out);
-                            buffers[mat] = out = next;
-                        }
-                        const q = id - start;
-                        out[k] = ((q % row) + (f === 1 ? 1 : 0)) * step;
-                        out[k+1] = ((Math.floor(q / row) % row) + (f === 3 ? 1 : 0)) * step;
-                        out[k+2] = (Math.floor(q / slab) + (f === 5 ? 1 : 0)) * step;
+                        const out = buffers[mat], k = lengths[mat];
+                        out[k] = x + (f === 1 ? step : 0);
+                        out[k+1] = y + (f === 3 ? step : 0);
+                        out[k+2] = z + (f === 5 ? step : 0);
                         out[k+3] = f; out[k+4] = across * step; out[k+5] = down * step;
                         out[k+6] = color & 255; out[k+7] = (color >>> 8) & 255; out[k+8] = (color >>> 16) & 255;
                         lengths[mat] += 9;
@@ -253,7 +287,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     if (shift) w.best[id] = 0;
                 }
                 for (let i=0; i<boundaryCount; i++) cells[boundaryCells[i]]=0;
-                return buffers.map((buffer, m) => buffer ? buffer.subarray(0, lengths[m]) : null);
+                return buffers.map((buffer, m) => {
+                    if (!buffer) return null;
+                    // Each published buffer owns exactly the bytes used by this mesh.
+                    // Unmerged batches can go straight to the renderer without a copy.
+                    const data = buffer.length === lengths[m] ? buffer : buffer.slice(0, lengths[m]);
+                    return {data, bounds:batchBounds(data, sources, m)};
+                });
             };
         }
 
@@ -1698,8 +1738,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 r = {key, x: x * REGION_WIDTH, y: y * REGION_WIDTH, z: z * REGION_WIDTH,
                     chunks: [], meshes: [], count: 0, revision: 0, drawn: -1, level: -1, target: 0,
                     visible: false, lastVisible: -Infinity, depth: Infinity};
-                r.bound = new THREE.Sphere(new THREE.Vector3(r.x, r.y, r.z).addScalar((REGION_WIDTH-1)/2),
-                    Math.sqrt(3) * REGION_WIDTH / 2);
+                r.bounds = new THREE.Box3();
                 regions.set(key, r);
                 nextSurfaceView = 0;
             }
@@ -1744,7 +1783,18 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     r.meshes=[];
                 }
                 r.count = 0;
-                for (const c of r.chunks) for (const l of c.layers) if (l) r.count += l.count;
+                r.bounds.makeEmpty();
+                for (const c of r.chunks) {
+                    let count = 0;
+                    for (const layer of c.layers) if (layer) count += layer.count;
+                    if (!count) continue;
+                    r.count += count;
+                    const x = c.cx*CHUNK_SIZE-.5, y = c.cy*CHUNK_SIZE-.5, z = c.cz*CHUNK_SIZE-.5;
+                    const {min, max} = r.bounds;
+                    min.x = Math.min(min.x,x); max.x = Math.max(max.x,x+CHUNK_SIZE);
+                    min.y = Math.min(min.y,y); max.y = Math.max(max.y,y+CHUNK_SIZE);
+                    min.z = Math.min(min.z,z); max.z = Math.max(max.z,z+CHUNK_SIZE);
+                }
                 r.revision++;
                 if (r.count) {
                     pendingSurfaces.add(r);
@@ -1781,7 +1831,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             return {width: REGION_WIDTH, shift: r.target, sources, borders};
         }
-        function surfaceMesh(region, data, material) {
+        function surfaceMesh(region, {data, bounds}, material) {
             const g = new THREE.InstancedBufferGeometry();
             g.setIndex([0, 1, 2, 0, 2, 3]);
             g.setAttribute('position', new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 1,1,0, 0,1,0], 3));
@@ -1790,7 +1840,14 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             g.setAttribute('faceShape', new THREE.InterleavedBufferAttribute(records, 3, 3));
             g.setAttribute('color', new THREE.InterleavedBufferAttribute(records, 3, 6, true));
             g.instanceCount = records.count;
-            g.boundingSphere = new THREE.Sphere(new THREE.Vector3().setScalar((REGION_WIDTH - 1) / 2), region.bound.radius);
+            // The vertex shader subtracts half a cell from the packed face corners.
+            const [x0,y0,z0,x1,y1,z1] = bounds;
+            // Keep the existing glass sort center. Three uses it for depth ordering too.
+            const center = material.transparent ? new THREE.Vector3().setScalar(REGION_WIDTH/2)
+                : new THREE.Vector3((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);
+            const radius = Math.hypot(Math.max(center.x-x0,x1-center.x),
+                Math.max(center.y-y0,y1-center.y),Math.max(center.z-z0,z1-center.z));
+            g.boundingSphere = new THREE.Sphere(center.addScalar(-.5), radius);
             const mesh = new THREE.Mesh(g, material);
             mesh.position.set(region.x, region.y, region.z).multiplyScalar(VOXEL_SIZE);
             mesh.scale.setScalar(VOXEL_SIZE);
@@ -1813,7 +1870,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         function rememberPreviousSurface(region) {
             if (region.level<2 || region.drawn!==region.revision || !region.batches) return;
             let bytes=0;
-            for (const batch of region.batches) if (batch) bytes+=batch.buffer.byteLength;
+            for (const batch of region.batches) if (batch) bytes+=batch.data.buffer.byteLength;
             if (bytes>previousSurfaceLimit) return;
             forgetPreviousSurface(region);
             previousSurfaces.set(region,{level:region.level,revision:region.drawn,batches:region.batches,bytes});
@@ -1842,7 +1899,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             const replacement = [];
             for (let m = 0; m < batches.length; m++) {
-                if (batches[m]?.length) {
+                if (batches[m]) {
                     const clip=softStroke?.preview && !softStroke.handoff?.has(r) && softStroke.clipped.get(r);
                     replacement.push(surfaceMesh(r,batches[m],clip ? softClipMaterial(clip,m) : surfaceMaterial[m]));
                 }
@@ -1883,7 +1940,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 for (const source of job.sources) source.layers = chunks.get(source.layers).layers;
                 for (const border of job.borders) border.layers = chunks.get(border.layers).border;
                 const batches = build(job);
-                self.postMessage(batches,batches.filter(Boolean).map(b => b.buffer));
+                self.postMessage(batches,batches.filter(Boolean).map(b => b.data.buffer));
             };
         }
         function sendSurfaceJob(region) {
@@ -2014,12 +2071,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     let pixels = 0;
                     for (let i = 0; i < eyeCount; i++) {
                         const e = surfaceEyes[i];
-                        if (!e.frustum.intersectsSphere(r.bound)) continue;
+                        if (!e.frustum.intersectsBox(r.bounds)) continue;
                         r.visible = true;
-                        const a = e.mv.elements, p = r.bound.center;
-                        const z = -(a[2]*p.x + a[6]*p.y + a[10]*p.z + a[14]);
-                        const extent = 0.5 * REGION_WIDTH * (Math.abs(a[2])+Math.abs(a[6])+Math.abs(a[10]));
-                        const depth = Math.max(camera.near, z - extent);
+                        const a = e.mv.elements, {min, max} = r.bounds;
+                        // The closest occupied-chunk corner along this eye's depth axis.
+                        const nearZ = a[2]*(a[2]<0 ? min.x : max.x) + a[6]*(a[6]<0 ? min.y : max.y)
+                            + a[10]*(a[10]<0 ? min.z : max.z) + a[14];
+                        const depth = Math.max(camera.near, -nearZ);
                         pixels = Math.max(pixels, e.focal / depth);
                         r.depth = Math.min(r.depth, depth);
                     }
