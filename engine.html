@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.26 preview
+    VoxTrotBravo v4.27 preview
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.26 preview</title>
+    <title>VoxTrotBravo v4.27 preview</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -46,6 +46,9 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 @media(max-width:570px){#ui-container{max-width:57vw}.brand-head{gap:4px;padding:6px}.brand-head h1{font-size:15px}.brand-mark{width:19px;height:20px}.brand-logo{gap:4px}.command{grid-template-columns:65px 1fr;font-size:10px}.command b{font-size:10px}#workspace-status{min-width:0;width:37vw}.status-heading,.status-detail{flex-wrap:wrap}.status-value{font-size:16px}#tools-drawer{max-width:94vw}#file-controls-overlay{width:95vw;bottom:86px}.overlay-action-btn{padding:6px}}
 #form-status{margin-top:6px;padding-top:5px;border-top:1px solid #647153;max-width:290px;font-size:11px;line-height:1.4}
 #cancel-form{margin-left:5px;background:#29352a;color:#f0e8d3;border:1px solid #566445;cursor:pointer;pointer-events:auto}
+#desktop-sphere-section label{display:flex;align-items:center;gap:8px;margin-top:7px;font:700 12px monospace}
+#desktop-sphere-section input[type=range]{min-width:40px;flex:1;accent-color:#813f4c}
+#desktop-sphere-section output{min-width:4ch;text-align:right}
 </style>
     <script type="importmap">
         {
@@ -58,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.26 preview</h2>
+        <h2>VoxTrotBravo v4.27 preview</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.26 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.27 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -79,7 +82,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         </div>
     </section>
     <section id="workspace-status" class="glass-surface" aria-label="Project statistics"><div class="status-heading"><span>LIVE WORKSPACE</span><span id="hud-current-tool">BRUSH</span></div><div class="status-value" id="hud-voxels">0</div><div class="status-detail"><span>VOXELS</span><span id="hud-perf">READY</span></div><div id="form-status" hidden><output id="form-message" aria-live="polite"></output> <button id="cancel-form" type="button">Cancel</button></div></section>
-    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><div id="desktop-form-options" hidden><div class="section-label">Form placement</div><div class="snap-control"><button type="button" data-form-mode="one">1 hand</button><button type="button" data-form-mode="two">2 hands</button><button type="button" data-form-mode="tilt">Wrist tilt</button></div></div><p class="drawer-note">In VR: X to choose, A for options, B for materials, Y for global controls. Recently used tools are accessible from EDIT.</p><div class="section-label">Rotation snapping</div><div id="desktop-snap-controls" class="snap-control"><button data-rot-snap="1" class="active">1°</button><button data-rot-snap="5">5°</button><button data-rot-snap="15">15°</button></div></aside>
+    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><div id="desktop-form-options" hidden><div class="section-label">Form placement</div><div class="snap-control"><button type="button" data-form-mode="one">1 hand</button><button type="button" data-form-mode="two">2 hands</button><button type="button" data-form-mode="tilt">Wrist tilt</button></div></div><div id="desktop-sphere-section" hidden><div class="section-label">Quad Sphere · height from top</div>
+        <label>From <input type="range" id="sphere-from" min="0" max="99" step="1" value="0"><output for="sphere-from">0%</output></label>
+        <label>To <input type="range" id="sphere-to" min="1" max="100" step="1" value="100"><output for="sphere-to">100%</output></label>
+        <label><input type="checkbox" id="sphere-cap" checked> Cap shell cut faces</label></div><p class="drawer-note">In VR: X to choose, A for options, B for materials, Y for global controls. Recently used tools are accessible from EDIT.</p><div class="section-label">Rotation snapping</div><div id="desktop-snap-controls" class="snap-control"><button data-rot-snap="1" class="active">1°</button><button data-rot-snap="5">5°</button><button data-rot-snap="15">15°</button></div></aside>
     <div id="file-controls-overlay" class="glass-surface" role="toolbar" aria-label="Project file controls">
         <span class="dock-mark">PROJECT</span>
         <button id="save-button-overlay" class="overlay-action-btn">Save .VTB</button>
@@ -487,6 +493,24 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let boxDivThick = 1;
 
         let sphereMode = 'shell';
+        const sphereSection={from:0,to:100,cap:true};
+        function restoreSphereSection(saved) {
+            const from=Number.isFinite(saved?.from) ? Math.round(saved.from) : 0;
+            const to=Number.isFinite(saved?.to) ? Math.round(saved.to) : 100;
+            sphereSection.from=Math.max(0,Math.min(99,from));
+            sphereSection.to=Math.max(sphereSection.from+1,Math.min(100,to));
+            sphereSection.cap=saved?.cap!==false;
+        }
+        function setSpherePercent(edge,value) {
+            const next=edge==='from' ? Math.max(0,Math.min(sphereSection.to-1,Math.round(value))) :
+                Math.max(sphereSection.from+1,Math.min(100,Math.round(value)));
+            if (next===sphereSection[edge]) return;
+            sphereSection[edge]=next;
+            leftMenuNeedsUpdate=true; syncDesktopSphereSection();
+        }
+        function moveSphereSlider(edge,x) {
+            setSpherePercent(edge,100*(x-98)/316);
+        }
 
         let cylinderMode = 'solid';
         let cylinderSides = 0; 
@@ -698,6 +722,11 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let polarSymmetry = 1; 
         let drawFromCenter = false;
 
+        const GRID_ARRAY_LIMIT=8192, gridArraySteps=[16,128,1024];
+        let gridArrayStep=16;
+        function gridArraySpacing(value) {
+            return Number.isFinite(value) ? Math.max(-GRID_ARRAY_LIMIT,Math.min(GRID_ARRAY_LIMIT,Math.round(value))) : 10;
+        }
         let gridCopyX = false, gridCopyXSpace = 10, gridCopyXCopies = 1;
         let gridCopyY = false, gridCopyYSpace = 10, gridCopyYCopies = 1;
         let gridCopyZ = false, gridCopyZSpace = 10, gridCopyZCopies = 1;
@@ -2757,6 +2786,22 @@ function updatePlanePreview(start, end, isPainting) {
 }
 
         
+        function sphereCutLayers(low,high,section) {
+            const height=high-low;
+            return [high-Math.round(height*section.to/100),high-Math.round(height*section.from/100)];
+        }
+        function spherePreviewGeometry(top,bottom,cap) {
+            if (top===0 && bottom===1) return new THREE.SphereGeometry(.5,48,32);
+            const start=Math.acos(1-2*top), end=Math.acos(1-2*bottom);
+            const rings=Math.max(1,Math.ceil(32*(end-start)/Math.PI)), points=[];
+            if (cap && bottom<1) points.push(new THREE.Vector2(0,.5-bottom));
+            for (let i=0;i<=rings;i++) {
+                const angle=end+(start-end)*i/rings;
+                points.push(new THREE.Vector2(.5*Math.sin(angle),.5*Math.cos(angle)));
+            }
+            if (cap && top>0) points.push(new THREE.Vector2(0,.5-top));
+            return new THREE.LatheGeometry(points,48);
+        }
         function updateSpherePreview(start, end, isPainting) {
             let s = start, e = end;
             if (drawFromCenter) {
@@ -2766,6 +2811,14 @@ function updatePlanePreview(start, end, isPainting) {
             }
             spherePreviewMesh.visible = true; spherePreviewMesh.position.copy(s).add(e).multiplyScalar(0.5);
             const szX = Math.abs(e.x - s.x) + VOXEL_SIZE, szY = Math.abs(e.y - s.y) + VOXEL_SIZE, szZ = Math.abs(e.z - s.z) + VOXEL_SIZE;
+            const y0=Math.round(Math.min(s.y,e.y)/VOXEL_SIZE), y1=Math.round(Math.max(s.y,e.y)/VOXEL_SIZE);
+            const [low,high]=sphereCutLayers(y0,y1,sphereSection), layers=y1-y0+1;
+            const top=(y1-high)/layers,bottom=1-(low-y0)/layers,cap=sphereMode==='solid' || sphereSection.cap;
+            const geometryKey=top===0 && bottom===1 ? 'full' : top+'/'+bottom+'/'+cap;
+            if ((spherePreviewMesh.userData.sectionKey || 'full')!==geometryKey) {
+                replaceFormPreviewGeometry(spherePreviewMesh,spherePreviewGeometry(top,bottom,cap));
+                spherePreviewMesh.userData.sectionKey=geometryKey;
+            }
             spherePreviewMesh.scale.set(szX, szY, szZ); spherePreviewMesh.updateMatrix();
             spherePreviewMesh.material.wireframe = (sphereMode === 'shell');
             if (isPainting) spherePreviewMesh.material.color.copy(slotColors[0][0]); else spherePreviewMesh.material.color.setHex(0xff0055);
@@ -3046,7 +3099,7 @@ function updatePlanePreview(start, end, isPainting) {
             else if (formPlacement[activeTool]) {
                 const mode=formPlacement[activeTool];
                 const tip=mode.twoHand ? 'LEFT START / RIGHT END' : 'DRAG FROM START';
-                leftMenuCtx.fillText(tip+(mode.tilt ? '   ·   TURN TRIGGER WRIST TO TILT' : '   ·   R DRAW / L ERASE'),256,503);
+                leftMenuCtx.fillText(tip+(mode.tilt ? '   ·   TURN TRIGGER WRIST TO TILT' : '   ·   R DRAW / L ERASE'),256,activeTool==='quadsphere' ? 482 : 503);
             }
             else if(!(activeTool==='select'&&hasSelection&&transformMode==='copy')) leftMenuCtx.fillText('X TO CHANGE TOOLS / B FOR COLORS',256,503);
             const placement=formPlacement[activeTool];
@@ -3195,7 +3248,19 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx, 20, 280, 40, 50, '-', false); drawButton(leftMenuCtx, 70, 280, 100, 50, `DivX: ${boxDivX}`, false); drawButton(leftMenuCtx, 180, 280, 40, 50, '+', false);
                 drawButton(leftMenuCtx, 250, 280, 40, 50, '-', false); drawButton(leftMenuCtx, 300, 280, 100, 50, `DivY: ${boxDivY}`, false); drawButton(leftMenuCtx, 410, 280, 40, 50, '+', false);
                 drawButton(leftMenuCtx, 20, 350, 40, 50, '-', false); drawButton(leftMenuCtx, 70, 350, 100, 50, `DivZ: ${boxDivZ}`, false); drawButton(leftMenuCtx, 180, 350, 40, 50, '+', false);
-            } else if (activeTool === 'quadsphere') { drawButton(leftMenuCtx, 50, 70, 200, 50, 'SOLID', sphereMode === 'solid'); drawButton(leftMenuCtx, 262, 70, 200, 50, 'SHELL', sphereMode === 'shell');
+            } else if (activeTool === 'quadsphere') {
+                drawButton(leftMenuCtx,50,70,200,50,'SOLID',sphereMode==='solid');
+                drawButton(leftMenuCtx,262,70,200,50,'SHELL',sphereMode==='shell');
+                studioSection(leftMenuCtx,'Height from top',155);
+                for (const [edge,y] of [['from',178],['to',244]]) {
+                    drawButton(leftMenuCtx,28,y,60,50,'−1',false);
+                    drawSlider(leftMenuCtx,98,y,316,50,'',sphereSection[edge],0,100,edge.toUpperCase()+'  %v%');
+                    drawButton(leftMenuCtx,424,y,60,50,'+1',false);
+                }
+                drawButton(leftMenuCtx,28,318,146,48,'TOP HALF',sphereSection.from===0 && sphereSection.to===50);
+                drawButton(leftMenuCtx,183,318,146,48,'BOTTOM HALF',sphereSection.from===50 && sphereSection.to===100);
+                drawButton(leftMenuCtx,338,318,146,48,'WHOLE',sphereSection.from===0 && sphereSection.to===100);
+                if (sphereMode==='shell') drawButton(leftMenuCtx,28,391,456,48,sphereSection.cap?'CUT FACES: CAPPED':'CUT FACES: OPEN',sphereSection.cap);
             } else if (activeTool === 'cylinder') {
                 drawButton(leftMenuCtx, 20, 60, 140, 50, 'SOLID', cylinderMode === 'solid'); drawButton(leftMenuCtx, 170, 60, 150, 50, 'SHELL', cylinderMode === 'shell'); drawButton(leftMenuCtx, 330, 60, 160, 50, 'WIRE', cylinderMode === 'wireframe');
                 drawButton(leftMenuCtx, 20, 120, 140, 50, 'AXIS: X', cylinderAxis === 'X'); drawButton(leftMenuCtx, 170, 120, 150, 50, 'AXIS: Y', cylinderAxis === 'Y'); drawButton(leftMenuCtx, 330, 120, 160, 50, 'AXIS: Z', cylinderAxis === 'Z');
@@ -3610,7 +3675,25 @@ if (cy >= 60 && cy <= 90) {
                 else if (cy >= 280 && cy <= 330) { if (cx >= 20 && cx <= 60) boxDivX = Math.max(1, boxDivX - 1); if (cx >= 180 && cx <= 220) boxDivX = Math.min(20, boxDivX + 1); if (cx >= 250 && cx <= 290) boxDivY = Math.max(1, boxDivY - 1); if (cx >= 410 && cx <= 450) boxDivY = Math.min(20, boxDivY + 1); } 
                 else if (cy >= 350 && cy <= 400) { if (cx >= 20 && cx <= 60) boxDivZ = Math.max(1, boxDivZ - 1); if (cx >= 180 && cx <= 220) boxDivZ = Math.min(20, boxDivZ + 1); }
             } else if (activeTool === 'quadsphere') {
-                if (cy >= 70 && cy <= 120) { if (cx >= 50 && cx <= 250) sphereMode = 'solid'; if (cx >= 262 && cx <= 462) sphereMode = 'shell'; }
+                if (cy>=70 && cy<=120) {
+                    if (cx>=50 && cx<=250) sphereMode='solid';
+                    if (cx>=262 && cx<=462) sphereMode='shell';
+                }
+                for (const [edge,y] of [['from',178],['to',244]]) if (cy>=y && cy<=y+50) {
+                    if (cx>=28 && cx<=88) setSpherePercent(edge,sphereSection[edge]-1);
+                    if (cx>=98 && cx<=414) {
+                        activeSliderDrag=edge==='from' ? 'sphereFrom' : 'sphereTo';
+                        moveSphereSlider(edge,cx);
+                    }
+                    if (cx>=424 && cx<=484) setSpherePercent(edge,sphereSection[edge]+1);
+                }
+                if (cy>=318 && cy<=366) {
+                    if (cx>=28 && cx<=174) {sphereSection.from=0;sphereSection.to=50;}
+                    if (cx>=183 && cx<=329) {sphereSection.from=50;sphereSection.to=100;}
+                    if (cx>=338 && cx<=484) {sphereSection.from=0;sphereSection.to=100;}
+                }
+                if (sphereMode==='shell' && cy>=391 && cy<=439 && cx>=28 && cx<=484) sphereSection.cap=!sphereSection.cap;
+                syncDesktopSphereSection();
             } else if (activeTool === 'plane') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 30 && cx <= 180) planeOutline = !planeOutline; if (planeOutline) { if (cx >= 190 && cx <= 240) planeOutlineThick = Math.max(1, planeOutlineThick - 1); if (cx >= 420 && cx <= 470) planeOutlineThick = Math.min(10, planeOutlineThick + 1); } } 
                 else if (cy >= 140 && cy <= 190) { if (cx >= 30 && cx <= 130) planeFill = !planeFill; if (cx >= 140 && cx <= 240) planeGrid = !planeGrid; if (cx >= 250 && cx <= 290) planeGridThick = Math.max(1, planeGridThick - 1); if (cx >= 430 && cx <= 470) planeGridThick = Math.min(10, planeGridThick + 1); } 
@@ -4305,18 +4388,21 @@ if (cy >= 60 && cy <= 90) {
             [1,5,15].forEach((step,i)=>globalButton(20+160*i,455,151,47,`${step}°`,rotationSnapStep===step,()=>setRotationSnapStep(step)));
 
             studioSection(globalMenuCtx,'Grid arrays',533);
-            readout(44,560,'AXIS'); readout(213,560,'SPACING · VOXELS'); readout(425,560,'COPIES');
+            globalButton(322,506,170,47,'BIG STEP: '+gridArrayStep,false,()=>{
+                gridArrayStep=gridArraySteps[(gridArraySteps.indexOf(gridArrayStep)+1)%gridArraySteps.length];
+            });
+            readout(44,564,'AXIS'); readout(213,564,'SPACING · VOXELS'); readout(425,564,'COPIES');
             function arrayRow(y,axis,enabled,spacing,copies,set) {
                 function change(on,step,count) {
-                    set(on,Math.max(-100,Math.min(100,step)),Math.max(1,Math.min(20,count)));
+                    set(on,gridArraySpacing(step),Math.max(1,Math.min(20,count)));
                     updateActiveSymmetries();
                 }
                 globalButton(20,y,48,55,axis,enabled,()=>change(!enabled,spacing,copies));
-                globalButton(77,y,54,55,'−16',false,()=>change(enabled,spacing-16,copies));
+                globalButton(77,y,54,55,'−'+gridArrayStep,false,()=>change(enabled,spacing-gridArrayStep,copies));
                 globalButton(135,y,47,55,'−1',false,()=>change(enabled,spacing-1,copies));
                 readout(211,y+27,String(spacing),'center',51);
                 globalButton(240,y,47,55,'+1',false,()=>change(enabled,spacing+1,copies));
-                globalButton(291,y,54,55,'+16',false,()=>change(enabled,spacing+16,copies));
+                globalButton(291,y,54,55,'+'+gridArrayStep,false,()=>change(enabled,spacing+gridArrayStep,copies));
                 globalButton(359,y,48,55,'−',false,()=>change(enabled,spacing,copies-1));
                 readout(425,y+27,String(copies),'center',32);
                 globalButton(444,y,48,55,'+',false,()=>change(enabled,spacing,copies+1));
@@ -5032,7 +5118,7 @@ if (cy >= 60 && cy <= 90) {
                     activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
                     softSculpt: softSettings, relax: relaxSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
                     bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
-                    sphereMode, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
+                    sphereMode, sphereSection:{...sphereSection}, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
                     torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
                     triangleType, triangleMode, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
                     icosahedronMode, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
@@ -5400,9 +5486,9 @@ if (cy >= 60 && cy <= 90) {
                     exportMode = meta.sym[8] || 'boxes';
                 }
                 if (meta.gc) {
-                    gridCopyX = meta.gc[0]; gridCopyXSpace = meta.gc[1]; gridCopyXCopies = meta.gc[2];
-                    gridCopyY = meta.gc[3]; gridCopyYSpace = meta.gc[4]; gridCopyYCopies = meta.gc[5];
-                    gridCopyZ = meta.gc[6]; gridCopyZSpace = meta.gc[7]; gridCopyZCopies = meta.gc[8];
+                    gridCopyX = meta.gc[0]; gridCopyXSpace = gridArraySpacing(meta.gc[1]); gridCopyXCopies = meta.gc[2];
+                    gridCopyY = meta.gc[3]; gridCopyYSpace = gridArraySpacing(meta.gc[4]); gridCopyYCopies = meta.gc[5];
+                    gridCopyZ = meta.gc[6]; gridCopyZSpace = gridArraySpacing(meta.gc[7]); gridCopyZCopies = meta.gc[8];
                 }
                 restoreSoftSettings(meta.tl?.softSculpt);
                 restoreRelaxSettings(meta.tl?.relax);
@@ -5493,6 +5579,7 @@ if (cy >= 60 && cy <= 90) {
                 flushDirtyChunks();
                 leftMenuNeedsUpdate = rightMenuNeedsUpdate = colorMenuNeedsUpdate = globalMenuNeedsUpdate = true;
                 lineAnchorHeld = false;
+                restoreSphereSection(meta.tl?.sphereSection);
                 restoreFormPlacement(meta.tl?.formPlacement);
                 restoreToolHistory(meta.tl || {});
                 lastArcPoints.length = 0;
@@ -8096,6 +8183,7 @@ if (cy >= 60 && cy <= 90) {
             return false;
         }
         function* turnedRun(f,w,i,j,lo,hi,slot,constant,classify) {
+            if (lo>hi) return;
             const turn=f.turn, origin=turn.origin, cell=turn.cell;
             const {u,v,d,a,b,rd,ra,rb,ratioA,ratioB,padD,padA,padB}=turn.sweeps[w];
             const ink=slot>=0 && f.paint ? f.inks[slot] : null;
@@ -8148,7 +8236,11 @@ if (cy >= 60 && cy <= 90) {
                         if (action===FORM_SKIP) continue;
                         cell[b]=origin[b]+k;
                         const x=cell[0],y=cell[1],z=cell[2];
-                        const state=action===FORM_ERASE ? 0 : fixed===null ? ink.at(x,y,z) : fixed;
+                        let state=0;
+                        if (f.paint && action>=0) {
+                            if (action===slot) state=fixed===null ? ink.at(x,y,z) : fixed;
+                            else { const material=f.inks[action]; state=material.fixed ?? material.at(x,y,z); }
+                        }
                         if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
                     }
                 }
@@ -8315,6 +8407,66 @@ if (cy >= 60 && cy <= 90) {
             return grid ? 1 : mode==='solid' || face ? 0 : FORM_SKIP;
         }
 
+        function* writeFormWire(f,x,y,z) {
+            const ink=f.paint ? f.inks[1] : null, state=ink ? ink.fixed ?? ink.at(x,y,z) : 0;
+            if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
+        }
+
+        // A wire can be only one voxel wide. Its centre can miss every inverse sample.
+        // Join consecutive source voxels on the final grid. Only a rounded two-cell jump
+        // needs a midpoint. Keep two sparse scan planes, irrespective of the form length.
+        function* connectFormWires(f,order,drawLocal) {
+            const turn=f.turn, r=turn.rows, p=turn.pivot, [ia,ja,ka]=order;
+            const stencil=[];
+            for (let di=-1;di<=0;di++) for (let dj=-1;dj<=1;dj++) for (let dk=-1;dk<=1;dk++) {
+                if (di===0 && (dj>0 || (dj===0 && dk>=0))) continue;
+                const delta=r.map(row=>row[ia]*di+row[ja]*dj+row[ka]*dk);
+                if (delta.some(n=>Math.abs(n)>1+1e-12)) stencil.push({di,dj,dk,delta});
+            }
+            const queue=[],xyz=[0,0,0];
+            const local={paint:true,turn:null,direct:true,mirror:false,occupied:()=>0,ticks:0,
+                inks:[{fixed:0},{fixed:1}],write:(x,y,z,slot)=>{if (slot===1) queue.push(x,y,z);}};
+            // One 16 x 16 bit tile per occupied part of each plane. The tile key is exact
+            // throughout the VTB coordinate range, including reversed and far-away arrays.
+            const tileKey=(j,k)=>(j>>4)*1048576+(k>>4);
+            let prior=new Map(),current=new Map(),lastI=-Infinity;
+            const iterator=drawLocal(local);
+            let done=false;
+            while (!done) {
+                done=iterator.next().done;
+                for (let n=0;n<queue.length;n+=3) {
+                    const x=queue[n],y=queue[n+1],z=queue[n+2];
+                    xyz[0]=x;xyz[1]=y;xyz[2]=z;
+                    const i=xyz[ia],j=xyz[ja],k=xyz[ka];
+                    if (i!==lastI) {
+                        const old=prior; prior=current; current=old; current.clear();
+                        if (i!==lastI+1) prior.clear();
+                        lastI=i;
+                    }
+                    const tile=tileKey(j,k);
+                    let bits=current.get(tile);
+                    if (!bits) {
+                        if ((current.size+prior.size)*160>=FORM_WORK_BYTES) throw new RangeError('Wire profile exceeds 96 MiB. Draw it in sections.');
+                        bits=new Uint16Array(16);current.set(tile,bits);
+                    }
+                    bits[j&15]|=1<<(k&15);
+                    const tx=p[0]+r[0][0]*x+r[0][1]*y+r[0][2]*z,ty=p[1]+r[1][0]*x+r[1][1]*y+r[1][2]*z,
+                        tz=p[2]+r[2][0]*x+r[2][1]*y+r[2][2]*z;
+                    const gx=formRound(tx),gy=formRound(ty),gz=formRound(tz);
+                    yield* writeFormWire(f,gx,gy,gz);
+                    for (const {di,dj,dk,delta:[dx,dy,dz]} of stencil) {
+                        if (Math.abs(formRound(tx+dx)-gx)<=1 && Math.abs(formRound(ty+dy)-gy)<=1 && Math.abs(formRound(tz+dz)-gz)<=1) continue;
+                        const j2=j+dj,k2=k+dk,neighbor=(di ? prior : current).get(tileKey(j2,k2));
+                        if (neighbor && (neighbor[j2&15]&(1<<(k2&15))))
+                            yield* writeFormWire(f,formRound(tx+dx*.5),formRound(ty+dy*.5),formRound(tz+dz*.5));
+                    }
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                }
+                queue.length=0;
+                if (!done) yield;
+            }
+        }
+
         function flatForm(f,b,plane) {
             const lo=b.lo.slice(), hi=b.hi.slice(), mode=boxMode, grid=boxGridMode==='internal';
             const fill=plane ? planeFill : wireSettings.box.fill, clear=clearInterior;
@@ -8335,9 +8487,11 @@ if (cy >= 60 && cy <= 90) {
             prepareFormWriter(f,lo,hi);
             const bands=lo.map((n,i)=>formBands(n,hi[i],width[i],divisions[i],thickness));
             const rows=new Map();
+            const broadWires=plane ? planeThick>1 || (planeOutline && planeOutlineThick>1) || (planeGrid && planeGridThick>1)
+                : wireSettings.box.width>1 || thickness>1 || grid;
             const volume=hi.reduce((acc,n,i)=>acc*(n-lo[i]+1),1);
             if (plane ? fill : mode==='solid') checkDenseForm(f,volume);
-            return (function*(){
+            function* drawBands(writer,onlySlot=null) {
                 for (const xb of bands[0]) {
                     const strips=[];
                     for (const yb of bands[1]) {
@@ -8355,41 +8509,52 @@ if (cy >= 60 && cy <= 90) {
                             }
                             rows.set(key,spans);
                         }
-                        if (spans.length) strips.push({yb,spans});
+                        const selected=onlySlot===null ? spans : spans.filter(s=>s.slot===onlySlot);
+                        if (selected.length) strips.push({yb,spans:selected});
                     }
                     if (!strips.length) continue;
                     for (let x=xb.a; x<=xb.b; x++) {
                         for (const {yb,spans} of strips) for (let y=yb.a; y<=yb.b; y++) {
-                            for (const s of spans) yield* formSpan(f,x,y,s.a,s.b,s.slot);
+                            for (const s of spans) yield* formSpan(writer,x,y,s.a,s.b,s.slot);
                         }
                     }
                 }
-            })();
+            }
+            return formWithCopies(f,{lo,hi},writer=>(function*(){
+                if (writer.turn && !writer.turn.gridTurn && !fill && (plane || mode==='wireframe')) {
+                    if (broadWires) yield* drawBands(writer);
+                    else if (clear) yield* drawBands(writer,FORM_ERASE);
+                    yield* connectFormWires(writer,[0,1,2],local=>drawBands(local,1));
+                } else yield* drawBands(writer);
+            })());
         }
 
         function sphereForm(f,b) {
             const solid=sphereMode==='solid', clear=f.paint && clearInterior;
+            const [lowY,highY]=sphereCutLayers(b.lo[1],b.hi[1],sphereSection);
+            const cap=sphereSection.cap;
             prepareFormWriter(f,b.lo,b.hi);
             if (solid) {
                 const guaranteed=b.lo.reduce((n,lo,i)=>{
                     const radius=(b.hi[i]-lo)/2, center=lo+radius;
-                    return n*Math.max(0,Math.floor(center+radius/2)-Math.ceil(center-radius/2)+1);
+                    const min=i===1 ? lowY : lo, max=i===1 ? highY : b.hi[i];
+                    return n*Math.max(0,Math.min(max,Math.floor(center+radius/2))-Math.max(min,Math.ceil(center-radius/2))+1);
                 },1);
                 checkDenseForm(f,guaranteed);
             }
-            if (!f.syms.some(s=>s.p && Math.min(Math.abs(s.sin),Math.abs(s.cos))>1e-10))
-                return sphereRuns(f,b,solid,clear);
-            // A non-cardinal polar copy also rotates the grid. Apply both rotations before
-            // sampling so a watertight wrist-tilted shell cannot be perforated by a second pass.
+            return formWithCopies(f,b,writer=>sphereRuns(writer,b,solid,clear,lowY,highY,cap));
+        }
+        function formWithCopies(f,b,build) {
+            if (!f.syms.some(s=>s.p && Math.min(Math.abs(s.sin),Math.abs(s.cos))>1e-10)) return build(f);
+            // Combine polar and wrist rotation before sampling each copy on its final grid.
             return (function*(){
                 for (const sym of f.syms) {
-                    const copy=sphereCopyWriter(f,sym,b);
-                    yield* sphereRuns(copy,b,solid,clear);
+                    yield* build(formCopyWriter(f,sym,b));
                     yield;
                 }
             })();
         }
-        function sphereCopyWriter(f,s,b) {
+        function formCopyWriter(f,s,b) {
             const length=Math.hypot(s.cos,s.sin), cos=cleanFormAxis(s.cos/length), sin=cleanFormAxis(s.sin/length);
             const rotate=(x,y,z)=>[cos*s.sx*x+sin*s.sz*z,s.sy*y,-sin*s.sx*x+cos*s.sz*z];
             const rows=f.turn?.rows || [[1,0,0],[0,1,0],[0,0,1]], p=f.turn?.pivot || [0,0,0];
@@ -8411,7 +8576,7 @@ if (cy >= 60 && cy <= 90) {
                 formRound(p[2]+s.sz*(sin*(x-q[0])+cos*(z-q[2]))))});
             return {turn,paint:f.paint,inks,direct:true,mirror:false,write:writeVoxelState,occupied:occupiedColumn,ticks:0};
         }
-        function sphereRuns(f,b,solid,clear) {
+        function sphereRuns(f,b,solid,clear,lowY,highY,cap) {
             const {lo,hi}=b, c=hi.map((n,i)=>(lo[i]+n)/2), r=hi.map((n,i)=>(n-lo[i])/2);
             // The nearest layer is zero on each normalized axis; the end layer is one.
             // Even spans have two equally near center cells. One/two-cell axes stay drawable.
@@ -8422,8 +8587,9 @@ if (cy >= 60 && cy <= 90) {
                 const d=n-c[i];
                 return denom[i] ? (d*d-nearest2[i])/denom[i] : 0;
             }
+            const minY=cap ? lowY : lo[1], maxY=cap ? highY : hi[1];
             function farZ(x,y) {
-                if (x<lo[0] || x>hi[0] || y<lo[1] || y>hi[1]) return -Infinity;
+                if (x<lo[0] || x>hi[0] || y<minY || y>maxY) return -Infinity;
                 const xy=axisTerm(0,x)+axisTerm(1,y);
                 if (xy>tolerance) return -Infinity;
                 if (!denom[2]) return hi[2];
@@ -8452,7 +8618,7 @@ if (cy >= 60 && cy <= 90) {
             const classify=heights ? boundarySlot : undefined;
             return (function*(){
                 for (let x=lo[0]; x<=hi[0]; x++) {
-                    for (let y=lo[1]; y<=hi[1]; y++) {
+                    for (let y=lowY; y<=highY; y++) {
                         if (++f.ticks>=192) {f.ticks=0; yield;}
                         const outer=farZ(x,y);
                         if (outer===-Infinity) continue;
@@ -8469,6 +8635,8 @@ if (cy >= 60 && cy <= 90) {
                                 heights[column++]=top;
                                 inner=Math.min(inner,top-1);
                             }
+                        } else if (cap && ((y===lowY && lowY>lo[1]) || (y===highY && highY<hi[1]))) {
+                            inner=-Infinity;
                         } else {
                             inner=Math.min(outer-1,farZ(x+(x<c[0] ? -1 : 1),y),farZ(x,y+(y<c[1] ? -1 : 1)));
                         }
@@ -8480,6 +8648,66 @@ if (cy >= 60 && cy <= 90) {
                     }
                 }
             })();
+        }
+
+        // An axial column is an inclusive interval in local voxel coordinates. After a
+        // rotation, a single world-grid step can cross two or three local axes at once.
+        // Three sliding rows cover every possible neighbour without storing the solid.
+        function* turnedSurfaceColumns(f,b,axis,interval,surface,coreAt,coreRuns,capLimits,budget=FORM_WORK_BYTES) {
+            const ia=(axis+1)%3, ja=(axis+2)%3, j0=b.lo[ja], j1=b.hi[ja];
+            const size=(j1-j0+3)*2, empty=2147483647;
+            if (size*3*Int32Array.BYTES_PER_ELEMENT>budget) throw new RangeError('Form profile exceeds 96 MiB. Draw it in sections.');
+            const rows=Array.from({length:3},()=>new Int32Array(size));
+            function* load(row,i) {
+                for (let j=j0-1,k=0;j<=j1+1;j++,k+=2) {
+                    row[k]=empty; row[k+1]=-empty;
+                    if (i>=b.lo[ia] && i<=b.hi[ia] && j>=j0 && j<=j1) interval(i,j,row,k);
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                }
+            }
+            const axes=f.turn.rows.map(r=>[r[ia],r[ja],r[axis]]);
+            function classify(i,j,fi,fj,fw) {
+                const w=formRound(fw);
+                let exposed=false;
+                for (const step of axes) for (let sign=-1;sign<=1;sign+=2) {
+                    const row=rows[formRound(fi+step[0]*sign)-i+1];
+                    const k=(formRound(fj+step[1]*sign)-j0+1)*2, nw=formRound(fw+step[2]*sign);
+                    if (nw>=row[k] && nw<=row[k+1]) continue;
+                    // Extend the side wall past a cap to distinguish a rim from the cap face.
+                    if (!capLimits) return surface(i,j,w,true);
+                    const atCap=Math.max(capLimits[0],Math.min(capLimits[1],nw));
+                    if (atCap<row[k] || atCap>row[k+1]) return surface(i,j,w,true);
+                    exposed=true;
+                }
+                return exposed ? surface(i,j,w,false) : coreAt(w);
+            }
+            yield* load(rows[0],b.lo[ia]-1); yield* load(rows[1],b.lo[ia]);
+            for (let i=b.lo[ia];i<=b.hi[ia];i++) {
+                yield* load(rows[2],i+1);
+                for (let j=j0,k=2;j<=j1;j++,k+=2) {
+                    if (++f.ticks>=192) { f.ticks=0; yield; }
+                    const low=rows[1][k], high=rows[1][k+1];
+                    if (low>high) continue;
+                    let a=low+1, z=high-1;
+                    for (const row of rows) {
+                        a=Math.max(a,row[k-2]+1,row[k]+1,row[k+2]+1);
+                        z=Math.min(z,row[k-1]-1,row[k+1]-1,row[k+3]-1);
+                    }
+                    if (a>z) { yield* turnedRun(f,axis,i,j,low,high,0,undefined,classify); continue; }
+                    yield* turnedRun(f,axis,i,j,low,a-1,0,undefined,classify);
+                    if (coreRuns) {
+                        for (const r of coreRuns) {
+                            const first=Math.max(a,r.a),last=Math.min(z,r.b);
+                            if (r.slot!==FORM_SKIP && first<=last) yield* turnedRun(f,axis,i,j,first,last,r.slot);
+                        }
+                    } else {
+                        const slot=coreAt(a);
+                        if (slot!==FORM_SKIP) yield* turnedRun(f,axis,i,j,a,z,slot);
+                    }
+                    yield* turnedRun(f,axis,i,j,z+1,high,0,undefined,classify);
+                }
+                rows.push(rows.shift());
+            }
         }
 
         // A radial column of a cylinder, cone, or torus is a single interval on its axis.
@@ -8500,7 +8728,38 @@ if (cy >= 60 && cy <= 90) {
                 base:cone && b.first[wAxis]>b.last[wAxis] ? hi[wAxis] : lo[wAxis]};
             g.sign=g.base===lo[wAxis] ? 1 : -1;
             const profile=ring ? torusProfile(f,g) : taperedProfile(f,g);
-            return rasterAxial(f,g,profile);
+            const openWire=(ring ? torusMode : cone ? triangleMode : cylinderMode)==='wireframe' && !wireSettings[id].fill;
+            const broadWires=wireSettings[id].width>1 || (ring ? torusDivs>1 && torusDivThick>1 :
+                cone ? triangleDivs>1 && (triangleDivThick>1 || triangleGridMode==='internal') : cylinderDivs>1 && cylinderDivThick>1);
+            const clear=f.paint && clearInterior;
+            return formWithCopies(f,g,writer=>{
+                if (!writer.turn || writer.turn.gridTurn) return rasterAxial(writer,g,profile);
+                // The scan axes are cyclic. Axial profiles use X/Z order around Y.
+                const transpose=wAxis===1;
+                function interval(i,j,row,k) {
+                    const d=transpose ? profile.depth(j,i) : profile.depth(i,j);
+                    if (!d) return;
+                    if (ring) { row[k]=g.cw-(d-1)/2; row[k+1]=g.cw+(d-1)/2; }
+                    else { const end=g.base+g.sign*(d-1); row[k]=Math.min(g.base,end); row[k+1]=Math.max(g.base,end); }
+                }
+                const surface=transpose ? (i,j,w,side)=>profile.surface(j,i,w,side) : profile.surface;
+                return (function*(){
+                    const limits=ring ? null : [lo[wAxis],hi[wAxis]];
+                    if (!openWire || broadWires) {
+                        yield* turnedSurfaceColumns(writer,g,wAxis,interval,surface,profile.coreAt,profile.coreRuns,limits);
+                        if (!openWire) return;
+                    } else if (clear) {
+                        const eraseOnly=slot=>slot===FORM_ERASE ? FORM_ERASE : FORM_SKIP;
+                        const eraseSkin=(i,j,w,side)=>eraseOnly(surface(i,j,w,side));
+                        const eraseRuns=profile.coreRuns?.filter(run=>run.slot===FORM_ERASE);
+                        yield* turnedSurfaceColumns(writer,g,wAxis,interval,eraseSkin,w=>eraseOnly(profile.coreAt(w)),eraseRuns,limits);
+                    }
+                    const inkOnly=slot=>slot===1 ? 1 : FORM_SKIP;
+                    const lines={depth:profile.depth,surface:(u,v,w,side)=>inkOnly(profile.surface(u,v,w,side)),
+                        coreAt:w=>inkOnly(profile.coreAt(w)),coreRuns:profile.coreRuns?.filter(run=>run.slot===1)};
+                    yield* connectFormWires(writer,[uAxis,vAxis,wAxis],local=>rasterAxial(local,g,lines));
+                })();
+            });
         }
 
         function taperedProfile(f,g) {
@@ -8930,6 +9189,11 @@ if (cy >= 60 && cy <= 90) {
             const verts=topology.verts.map(v=>new THREE.Vector3(cX+v.x*rX,cY+v.y*rY,cZ+v.z*rZ));
             const fill=wireSettings.icosahedron.fill, width=wireSettings.icosahedron.width;
             const clear=clearInterior && f.paint, mode=icosahedronMode, needBounds=mode==='solid' || clear;
+            return formWithCopies(f,b,writer=>rasterPlatonic(writer,b,verts,edges,faces,mode,fill,width,clear,needBounds));
+        }
+        function rasterPlatonic(f,b,verts,edges,faces,mode,fill,width,clear,needBounds) {
+            const [minX,minY,minZ]=b.lo, [maxX,maxY,maxZ]=b.hi;
+            const oblique=f.turn && !f.turn.gridTurn;
             const seen=new Map(), bounds=new Map();
             let usedBytes=0, lastSeenKey=NaN, lastSeen=null;
             function allocate(bytes) {
@@ -8966,7 +9230,7 @@ if (cy >= 60 && cy <= 90) {
             }
             function* point(x,y,z,slot,sx=x,sy=y,sz=z) {
                 if (x<minX || x>maxX || y<minY || y>maxY || z<minZ || z>maxZ || marked(x,y,z,true)) return;
-                if (needBounds) include(x,y,z);
+                if (needBounds && !oblique) include(x,y,z);
                 const ink=f.paint ? f.inks[slot] : null;
                 if (f.turn) {
                     let fixed;
@@ -8980,40 +9244,72 @@ if (cy >= 60 && cy <= 90) {
                 const state=ink ? ink.fixed ?? ink.at(sx,sy,sz) : 0;
                 if (f.write) f.write(x,y,z,state); else yield* formCopies(f,x,y,z,state);
             }
-            return (function*(){
-                if (mode==='wireframe') {
-                    const edgePoint=new THREE.Vector3(), r=width-1, directed=new Set();
-                    for (const [a,b] of edges) {
-                        const key=a*verts.length+b;
-                        if (directed.has(key)) continue;
-                        directed.add(key);
-                        const p=verts[a], q=verts[b], steps=Math.max(1,Math.ceil(p.distanceTo(q)*2));
-                        let lx=NaN,ly=NaN,lz=NaN;
-                        for (let i=0; i<=steps; i++) {
-                            edgePoint.lerpVectors(p,q,i/steps);
-                            const x=Math.round(edgePoint.x), y=Math.round(edgePoint.y), z=Math.round(edgePoint.z);
-                            if (x===lx && y===ly && z===lz) continue;
-                            lx=x; ly=y; lz=z;
-                            for (let dx=-r; dx<=r; dx++) for (let dy=-r; dy<=r; dy++) {
-                                const reach=Math.floor(Math.sqrt(r*r+.1-dx*dx-dy*dy));
-                                for (let dz=-reach; dz<=reach; dz++) {
-                                    yield* point(x+dx,y+dy,z+dz,1,x,y,z);
-                                    if (++f.ticks>=192) { f.ticks=0; yield; }
-                                }
+            function* drawEdges() {
+                const edgePoint=new THREE.Vector3(),r=width-1,directed=new Set();
+                const worldVerts=oblique ? verts.map(v=>{
+                    const m=f.turn.rows,p=f.turn.pivot;
+                    return new THREE.Vector3(...m.map((row,i)=>p[i]+row[0]*v.x+row[1]*v.y+row[2]*v.z));
+                }) : null;
+                for (const [a,b] of edges) {
+                    const key=a*verts.length+b;
+                    if (directed.has(key)) continue;
+                    directed.add(key);
+                    const p=verts[a], q=verts[b], steps=Math.max(1,Math.ceil(p.distanceTo(q)*2));
+                    if (worldVerts) {
+                        const start=worldVerts[a],end=worldVerts[b];
+                        let px=NaN,py=NaN,pz=NaN;
+                        for (let i=0;i<=steps;i++) {
+                            edgePoint.lerpVectors(start,end,i/steps);
+                            const x=formRound(edgePoint.x),y=formRound(edgePoint.y),z=formRound(edgePoint.z);
+                            if (x!==px || y!==py || z!==pz) yield* writeFormWire(f,x,y,z);
+                            px=x;py=y;pz=z;
+                            if (++f.ticks>=192) { f.ticks=0; yield; }
+                        }
+                        if (width===1) continue;
+                    }
+                    let lx=NaN,ly=NaN,lz=NaN;
+                    for (let i=0; i<=steps; i++) {
+                        edgePoint.lerpVectors(p,q,i/steps);
+                        const x=Math.round(edgePoint.x), y=Math.round(edgePoint.y), z=Math.round(edgePoint.z);
+                        if (x===lx && y===ly && z===lz) continue;
+                        lx=x; ly=y; lz=z;
+                        for (let dx=-r; dx<=r; dx++) for (let dy=-r; dy<=r; dy++) {
+                            const reach=Math.floor(Math.sqrt(r*r+.1-dx*dx-dy*dy));
+                            for (let dz=-reach; dz<=reach; dz++) {
+                                yield* point(x+dx,y+dy,z+dz,1,x,y,z);
+                                if (++f.ticks>=192) { f.ticks=0; yield; }
                             }
                         }
                     }
                 }
+            }
+            return (function*(){
+                if (!oblique && mode==='wireframe') yield* drawEdges();
                 if (mode!=='wireframe' || fill || clear) for (const face of faces) {
                     const p=verts[face[0]], q=verts[face[1]], r=verts[face[2]];
                     const steps=Math.max(1,Math.ceil(Math.max(p.distanceTo(q),q.distanceTo(r),r.distanceTo(p))*2));
                     for (let i=0; i<=steps; i++) for (let j=0; j<=steps-i; j++) {
                         const a=i/steps, b=j/steps, c=(steps-i-j)/steps;
                         const x=Math.round(p.x*a+q.x*b+r.x*c), y=Math.round(p.y*a+q.y*b+r.y*c), z=Math.round(p.z*a+q.z*b+r.z*c);
-                        if (mode==='wireframe' && !fill) include(x,y,z);
+                        if (oblique || (mode==='wireframe' && !fill)) include(x,y,z);
                         else yield* point(x,y,z,0);
                         if (++f.ticks>=192) { f.ticks=0; yield; }
                     }
+                }
+                if (oblique) {
+                    if (bounds.size) {
+                        function interval(z,x,row,k) {
+                            const tile=bounds.get((x>>5)+(z>>5)*131072);
+                            if (!tile) return;
+                            const i=(x&31)|((z&31)<<5);
+                            if (tile.low[i]<=tile.high[i]) { row[k]=tile.low[i]; row[k+1]=tile.high[i]; }
+                        }
+                        const skin=mode!=='wireframe' || fill ? 0 : FORM_SKIP;
+                        const core=mode==='solid' ? 0 : clear ? FORM_ERASE : FORM_SKIP;
+                        yield* turnedSurfaceColumns(f,b,1,interval,()=>skin,()=>core,null,null,FORM_WORK_BYTES-usedBytes);
+                    }
+                    if (mode==='wireframe') yield* drawEdges();
+                    return;
                 }
                 if (needBounds) for (let x=minX; x<=maxX; x++) {
                     for (let baseZ=minZ & ~31; baseZ<=maxZ; baseZ+=32) {
@@ -10456,7 +10752,9 @@ if (cy >= 60 && cy <= 90) {
 
                 if(Date.now()-lastMenuUpdateTime>100){ if(leftMenuMesh.visible&&leftMenuNeedsUpdate){ updateLeftMenuTexture(); leftMenuNeedsUpdate=false; } if(rightMenuMesh.visible&&rightMenuNeedsUpdate){ updateRightMenuTexture(); rightMenuNeedsUpdate=false; } if(colorMenuMesh.visible&&colorMenuNeedsUpdate){ updateColorMenuTexture(); colorMenuNeedsUpdate=false; } if(globalMenuMesh.visible&&globalMenuNeedsUpdate){ updateGlobalMenuTexture(); globalMenuNeedsUpdate=false; } lastMenuUpdateTime=Date.now(); }                if((rightMenuMesh.visible||globalMenuMesh.visible)&&xrLeft){ raycaster.set(leftPointerPos, leftDir); if(rightMenuMesh.visible){ globalMenuHovered=false; const inters=menuHitTest(rightMenuMesh); if(inters.length>0){ rightMenuHovered=true; rightMenuUV.x=inters[0].uv.x; rightMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else rightMenuHovered=false; } else if(globalMenuMesh.visible){ rightMenuHovered=false; const inters=menuHitTest(globalMenuMesh); if(inters.length>0){ globalMenuHovered=true; globalMenuUV.x=inters[0].uv.x; globalMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else globalMenuHovered=false; } leftLaserLine.visible=true; } else { rightMenuHovered=globalMenuHovered=false; if(leftLaserLine)leftLaserLine.visible=false; }
                 if((leftMenuMesh.visible||colorMenuMesh.visible)&&xrRight){ raycaster.set(rightPointerPos, rightDir); if(leftMenuMesh.visible){ colorMenuHovered=false; const inters=menuHitTest(leftMenuMesh); if(inters.length>0){ leftMenuHovered=true; leftMenuUV.x=inters[0].uv.x; leftMenuUV.y=inters[0].uv.y; rightLaserLine.scale.z=inters[0].distance; } else leftMenuHovered=false; } else if(colorMenuMesh.visible){ leftMenuHovered=false; const inters=menuHitTest(colorMenuMesh); if(inters.length>0){ colorMenuHovered=true; colorMenuUV.x=inters[0].uv.x; colorMenuUV.y=inters[0].uv.y; rightLaserLine.scale.z=inters[0].distance; } else colorMenuHovered=false; } rightLaserLine.visible=true; } else { leftMenuHovered=colorMenuHovered=false; if(rightLaserLine)rightLaserLine.visible=false; }
-                if(activeSliderDrag&&leftMenuHovered){
+                if (leftMenuHovered && (activeSliderDrag==='sphereFrom' || activeSliderDrag==='sphereTo')) {
+                    moveSphereSlider(activeSliderDrag==='sphereFrom' ? 'from' : 'to',leftMenuUV.x*512);
+                } else if(activeSliderDrag&&leftMenuHovered){
                     const isRotationDrag=/^(rot[XYZ]|stepRot[XYZ])$/.test(activeSliderDrag);
                     const pct=Math.max(0,Math.min(1,(leftMenuUV.x*512-(isRotationDrag?93:50))/(isRotationDrag?326:412)));
                     let ch=false;
@@ -10878,7 +11176,27 @@ if (cy >= 60 && cy <= 90) {
         const toolTray=document.getElementById('tools-drawer');
         const toolList=document.getElementById('desktop-tool-list');
         const toolLookup=new Map();
+        function syncDesktopSphereSection(){
+            const panel=document.getElementById('desktop-sphere-section');
+            panel.hidden=activeTool!=='quadsphere';
+            if (panel.hidden) return;
+            for (const edge of ['from','to']) {
+                const input=document.getElementById('sphere-'+edge);
+                input.value=sphereSection[edge];
+                input.nextElementSibling.value=sphereSection[edge]+'%';
+            }
+            const cap=document.getElementById('sphere-cap');
+            cap.checked=sphereSection.cap;cap.disabled=sphereMode!=='shell';
+        }
+        for (const edge of ['from','to']) document.getElementById('sphere-'+edge).addEventListener('input',e=>{
+            setSpherePercent(edge,e.currentTarget.valueAsNumber);
+            e.currentTarget.value=sphereSection[edge];
+        });
+        document.getElementById('sphere-cap').addEventListener('change',e=>{
+            sphereSection.cap=e.currentTarget.checked;leftMenuNeedsUpdate=true;
+        });
         function syncDesktopToolButtons(){
+            syncDesktopSphereSection();
             document.querySelectorAll('#desktop-tool-tabs button').forEach(btn=>{
                 const active=btn.dataset.toolPage===toolMenuPage;
                 btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
