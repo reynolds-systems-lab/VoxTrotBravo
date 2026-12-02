@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.27 preview
+    VoxTrotBravo v4.28 preview
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.27 preview</title>
+    <title>VoxTrotBravo v4.28 preview</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -61,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.27 preview</h2>
+        <h2>VoxTrotBravo v4.28 preview</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.27 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.28 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -485,14 +485,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let bouncyCount = 40;
         let bouncyColorMode = 'palette'; // 'palette' or 'match'
         
-        let boxMode = 'shell';  
+        const formModes = {box:'shell', quadsphere:'shell', cylinder:'solid', triangle:'solid', torus:'solid', icosahedron:'wireframe'};
         let boxGridMode = 'internal';
         let boxDivX = 1;
         let boxDivY = 1;
         let boxDivZ = 1;
         let boxDivThick = 1;
 
-        let sphereMode = 'shell';
         const sphereSection={from:0,to:100,cap:true};
         function restoreSphereSection(saved) {
             const from=Number.isFinite(saved?.from) ? Math.round(saved.from) : 0;
@@ -512,14 +511,12 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             setSpherePercent(edge,100*(x-98)/316);
         }
 
-        let cylinderMode = 'solid';
         let cylinderSides = 0; 
         let cylinderAxis = 'Y';
         let cylinderCap = true;
         let cylinderDivs = 1;
         let cylinderDivThick = 1;
 
-        let torusMode = 'solid';
         let torusSides = 0;
         let torusAxis = 'Y';
         let torusTubePct = 30;
@@ -529,7 +526,6 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let torusDivThick = 1;
         
         let triangleType = 'cone'; 
-        let triangleMode = 'solid';
         let triangleAxis = 'Y';
         let triangleGridMode = 'internal';
         let triangleDivs = 1;
@@ -537,13 +533,12 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let triangleCap = true;
         let pyramidLegs = 4;
 
-        let icosahedronMode = 'wireframe';
         let icosahedronDivs = 1;
         let icosahedronLock = true;
         let platonicType = 'icosahedron'; 
         
         const wireSettings = Object.fromEntries(['box', 'cylinder', 'torus', 'triangle', 'icosahedron'].map(id =>
-            [id, {width: 1, fill: true}]));
+            [id, {width: 1, fill: false}]));
 
         let paintMode = 'brush'; 
         let paintAction = 'replace'; // 'replace', 'bright_up', 'bright_down', 'blend', 'material'
@@ -2170,38 +2165,39 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         spherePreviewMesh.matrixAutoUpdate = false; spherePreviewMesh.visible = false;
         worldGroup.add(spherePreviewMesh);
 
-        const polyPreviewMat = new THREE.LineBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.8 });
-        const polyPreviewMesh = new THREE.LineSegments(new THREE.BufferGeometry(), polyPreviewMat);
+        const formSurfaceMaterial = new THREE.MeshBasicMaterial({color:0x4facfe, transparent:true, opacity:.45,
+            side:THREE.DoubleSide, depthWrite:false, forceSinglePass:true});
+        const polyPreviewMesh = new THREE.Mesh(new THREE.BufferGeometry(), formSurfaceMaterial);
         polyPreviewMesh.visible = false;
         worldGroup.add(polyPreviewMesh);
 
         const cylinderPreviewMesh = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.5, 0.5, 1, 16), 
-            new THREE.MeshBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.3, wireframe: true })
+            new THREE.BufferGeometry(), formSurfaceMaterial
         );
         cylinderPreviewMesh.visible = false;
         worldGroup.add(cylinderPreviewMesh);
 
         const conePreviewMesh = new THREE.Mesh(
-            new THREE.ConeGeometry(0.5, 1, 16), 
-            new THREE.MeshBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.3, wireframe: true })
+            new THREE.BufferGeometry(), formSurfaceMaterial
         );
         conePreviewMesh.visible = false;
         worldGroup.add(conePreviewMesh);
 
         const proxyMap = new Map();
 
-        const torusPreviewMesh = new THREE.Mesh(
-            new THREE.BufferGeometry(),
-            new THREE.MeshBasicMaterial({ color: 0x4facfe, transparent: true, opacity: 0.3, wireframe: true })
-        );
+        const torusPreviewMesh = new THREE.Mesh(new THREE.BufferGeometry(), formSurfaceMaterial);
         torusPreviewMesh.visible = false;
         worldGroup.add(torusPreviewMesh);
 
-        function rebuildTorusPreviewGeo() {
-            const tubeR = THREE.MathUtils.clamp(torusTubePct / 100, 0.08, 0.5) * 0.5;
-            const majR = 0.5 - tubeR;
-            const sweep=THREE.MathUtils.degToRad(torusSweep),sides=torusSides>=3 ? torusSides : 0;
+        // One line guide serves the active form and its symmetry copies. Its
+        // centerlines are independent of drag size and live wrist rotation.
+        const formWirePreview = new THREE.LineSegments(new THREE.BufferGeometry(),
+            new THREE.LineBasicMaterial({color:0x4facfe,transparent:true,opacity:.95,depthWrite:false}));
+        formWirePreview.visible=false;
+        formWirePreview.renderOrder=1;
+        worldGroup.add(formWirePreview);
+
+        function torusPreviewAngles(sides,sweep) {
             const step=sides ? 2*Math.PI/sides : 0, angles=[0];
             if (sides) for (let p=step/2;p<sweep-1e-9;p+=step) angles.push(p);
             else {
@@ -2209,15 +2205,31 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 for (let i=1;i<count;i++) angles.push(sweep*i/count);
             }
             angles.push(sweep);
+            return angles;
+        }
+        function torusPreviewPoint(phi,tube,sides,tubeR) {
+            const step=sides ? 2*Math.PI/sides : 0;
+            const facet=sides ? Math.cos(phi-Math.round(phi/step)*step) : 1;
+            const radius=(.5-tubeR+tubeR*Math.cos(tube))/facet;
+            return [radius*Math.cos(phi),radius*Math.sin(phi),.5*Math.sin(tube)];
+        }
+        function rebuildTorusPreviewGeo() {
+            const tubeR=THREE.MathUtils.clamp(torusTubePct/100,.08,.5)*.5, majR=.5-tubeR;
+            const sweep=THREE.MathUtils.degToRad(torusSweep), sides=torusSides>=3 ? torusSides : 0;
+            const angles=torusPreviewAngles(sides,sweep);
             const segments=angles.length-1,geometry=new THREE.TorusGeometry(majR,tubeR,12,segments,sweep);
             const pos=geometry.attributes.position;
             for (let j=0;j<=12;j++) {
                 const tube=2*Math.PI*j/12;
                 for (let i=0;i<=segments;i++) {
-                    const phi=angles[i], facet=sides ? Math.cos(phi-Math.round(phi/step)*step) : 1;
-                    const radius=(majR+tubeR*Math.cos(tube))/facet;
-                    pos.setXYZ(j*(segments+1)+i,radius*Math.cos(phi),radius*Math.sin(phi),.5*Math.sin(tube));
+                    pos.setXYZ(j*(segments+1)+i,...torusPreviewPoint(angles[i],tube,sides,tubeR));
                 }
+            }
+            if (torusSweep<360) {
+                const index=Array.from(geometry.index.array), stride=segments+1;
+                for (let j=1;j<11;j++) index.push(0,j*stride,(j+1)*stride,
+                    segments,segments+(j+1)*stride,segments+j*stride);
+                geometry.setIndex(index);
             }
             geometry.computeVertexNormals(); geometry.computeBoundingSphere();
             replaceFormPreviewGeometry(torusPreviewMesh,geometry);
@@ -2227,7 +2239,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         function hideAllPreviews() {
             boxPreviewMesh.visible = spherePreviewMesh.visible = cylinderPreviewMesh.visible = 
             torusPreviewMesh.visible = conePreviewMesh.visible = polyPreviewMesh.visible = 
-            lineWireframeMesh.visible = linePreviewMesh.visible = false;
+            formWirePreview.visible = lineWireframeMesh.visible = linePreviewMesh.visible = false;
         }
 
 const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, depthTest: false, depthWrite: false }), 80000);
@@ -2549,6 +2561,7 @@ function updatePreviews() {
                 }
                 proxy.matrixAutoUpdate = false;
                 proxy.frustumCulled = false;
+                proxy.renderOrder = baseMesh.renderOrder;
                 proxy.visible = false;
                 worldGroup.add(proxy);
                 proxies.push(proxy);
@@ -2736,7 +2749,7 @@ function updatePreviews() {
             boxPreviewMesh.visible = true; boxPreviewMesh.position.copy(s).add(boxPreviewEffEnd).multiplyScalar(0.5);
             const szX = Math.abs(boxPreviewEffEnd.x - s.x) + VOXEL_SIZE, szY = Math.abs(boxPreviewEffEnd.y - s.y) + VOXEL_SIZE, szZ = Math.abs(boxPreviewEffEnd.z - s.z) + VOXEL_SIZE;
             boxPreviewMesh.scale.set(szX, szY, szZ); boxPreviewMesh.updateMatrix();
-            boxPreviewMat.wireframe = (boxMode === 'wireframe' && activeTool === 'box') || (cylinderMode === 'wireframe' && activeTool === 'cylinder') || (icosahedronMode === 'wireframe' && activeTool === 'icosahedron');
+            if (activeTool!=='box') boxPreviewMat.opacity=.3;
             if (isPainting) {
                 if (activeTool === 'select') boxPreviewMat.color.setHex(0x00ffcc);
                 else boxPreviewMat.color.copy(slotColors[0][0]);
@@ -2769,6 +2782,7 @@ function updatePlanePreview(start, end, isPainting) {
     else if (flat === 'y') maxY = minY + depth;
     else if (flat === 'z') maxZ = minZ + depth;
 
+    boxPreviewMesh.userData.planeAxis='xyz'.indexOf(flat);
     boxPreviewMesh.visible = true;
     boxPreviewMesh.position.set(
         (minX + maxX) * 0.5 * VOXEL_SIZE,
@@ -2781,7 +2795,7 @@ function updatePlanePreview(start, end, isPainting) {
         (maxZ - minZ + 1) * VOXEL_SIZE
     );
     boxPreviewMesh.updateMatrix();
-    boxPreviewMat.wireframe = false;
+    boxPreviewMat.opacity = .3;
     boxPreviewMat.color.setHex(isPainting ? 0x4facfe : 0xff0055);
 }
 
@@ -2813,14 +2827,14 @@ function updatePlanePreview(start, end, isPainting) {
             const szX = Math.abs(e.x - s.x) + VOXEL_SIZE, szY = Math.abs(e.y - s.y) + VOXEL_SIZE, szZ = Math.abs(e.z - s.z) + VOXEL_SIZE;
             const y0=Math.round(Math.min(s.y,e.y)/VOXEL_SIZE), y1=Math.round(Math.max(s.y,e.y)/VOXEL_SIZE);
             const [low,high]=sphereCutLayers(y0,y1,sphereSection), layers=y1-y0+1;
-            const top=(y1-high)/layers,bottom=1-(low-y0)/layers,cap=sphereMode==='solid' || sphereSection.cap;
+            const top=(y1-high)/layers,bottom=1-(low-y0)/layers,cap=formModes.quadsphere==='solid' || sphereSection.cap;
             const geometryKey=top===0 && bottom===1 ? 'full' : top+'/'+bottom+'/'+cap;
             if ((spherePreviewMesh.userData.sectionKey || 'full')!==geometryKey) {
                 replaceFormPreviewGeometry(spherePreviewMesh,spherePreviewGeometry(top,bottom,cap));
                 spherePreviewMesh.userData.sectionKey=geometryKey;
             }
             spherePreviewMesh.scale.set(szX, szY, szZ); spherePreviewMesh.updateMatrix();
-            spherePreviewMesh.material.wireframe = (sphereMode === 'shell');
+            spherePreviewMesh.material.wireframe = (formModes.quadsphere === 'shell');
             if (isPainting) spherePreviewMesh.material.color.copy(slotColors[0][0]); else spherePreviewMesh.material.color.setHex(0xff0055);
         }
 
@@ -2828,6 +2842,10 @@ function updatePlanePreview(start, end, isPainting) {
         function replaceFormPreviewGeometry(mesh,geometry) {
             mesh.geometry.dispose(); mesh.geometry=geometry;
             for (const proxy of proxyMap.get(mesh)||[]) proxy.geometry=geometry;
+        }
+        function taperedSides(id) {
+            if (id==='cylinder') return cylinderSides;
+            return triangleType==='cone' ? 0 : triangleType==='tetra' ? 3 : pyramidLegs;
         }
         function updateAxialPreview(start,end,paint) {
             const ring=activeTool==='torus',cone=activeTool==='triangle';
@@ -2837,8 +2855,8 @@ function updatePlanePreview(start, end, isPainting) {
             const dx=Math.abs(end.x-first.x)+VOXEL_SIZE,dy=Math.abs(end.y-first.y)+VOXEL_SIZE,dz=Math.abs(end.z-first.z)+VOXEL_SIZE;
             const coordinate=axis.toLowerCase(),sign=cone && end[coordinate]<first[coordinate] ? -1 : 1;
             if(!ring) {
-                const sides=cone ? (triangleType==='cone' ? 0 : triangleType==='tetra' ? 3 : pyramidLegs) : cylinderSides;
-                const cap=cone ? triangleMode==='solid' || triangleCap : cylinderMode==='solid' || cylinderCap;
+                const sides=taperedSides(activeTool);
+                const cap=cone ? formModes.triangle==='solid' || triangleCap : formModes.cylinder==='solid' || cylinderCap;
                 const key=sides+'-'+cap;
                 if(mesh.userData.profileKey!==key) {
                     const half=sides>=3 ? Math.PI/sides : 0,r=.5/Math.cos(half);
@@ -2860,15 +2878,8 @@ function updatePlanePreview(start, end, isPainting) {
             const bounds=formBounds(start,end,drawFromCenter,icosahedronLock,false);
             const t=platonicTopology(platonicType,icosahedronDivs);
             if (polyPreviewMesh.userData.topology!==t) {
-                const positions=[],seen=new Set();
-                for (const [a,b] of t.edges) {
-                    const key=Math.min(a,b)*t.verts.length+Math.max(a,b);
-                    if (seen.has(key)) continue;
-                    seen.add(key);
-                    for (const i of [a,b]) positions.push(t.verts[i].x,t.verts[i].y,t.verts[i].z);
-                }
-                const geometry=new THREE.BufferGeometry();
-                geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+                const geometry=new THREE.BufferGeometry().setFromPoints(t.verts);
+                geometry.setIndex(t.faces.flat());
                 geometry.computeBoundingSphere();
                 replaceFormPreviewGeometry(polyPreviewMesh,geometry);
                 polyPreviewMesh.userData.topology=t;
@@ -2878,6 +2889,117 @@ function updatePlanePreview(start, end, isPainting) {
             polyPreviewMesh.scale.set((hi[0]-lo[0])*.5*VOXEL_SIZE,(hi[1]-lo[1])*.5*VOXEL_SIZE,(hi[2]-lo[2])*.5*VOXEL_SIZE);
             polyPreviewMesh.visible=true; polyPreviewMesh.updateMatrix();
             polyPreviewMesh.material.color.setHex(paint ? 0x4facfe : 0xff0055);
+        }
+
+        function formWireGeometry(id,planeAxis) {
+            const positions=[];
+            const line=(a,b)=>positions.push(...a,...b);
+            function path(steps,point) {
+                let a=point(0);
+                for (let i=1;i<=steps;i++) {
+                    const b=point(i);
+                    line(a,b); a=b;
+                }
+            }
+            if (id==='plane') {
+                const u=planeAxis===0 ? 1 : 0, v=planeAxis===2 ? 1 : 2;
+                function strip(axis,cross,offset) {
+                    const a=[0,0,0], b=[0,0,0];
+                    a[axis]=-.5; b[axis]=.5; a[cross]=b[cross]=offset;
+                    if (planeThick>1) {
+                        a[planeAxis]=b[planeAxis]=-.5; line(a,b);
+                        const c=a.slice(),d=b.slice();
+                        c[planeAxis]=d[planeAxis]=.5;
+                        line(c,d); line(a,c); line(b,d);
+                    } else line(a,b);
+                }
+                for (const [axis,cross,divisions] of [[v,u,planeDivU],[u,v,planeDivV]]) {
+                    if (planeOutline) {strip(axis,cross,-.5); strip(axis,cross,.5);}
+                    if (planeGrid) for (let i=1;i<divisions;i++) strip(axis,cross,i/divisions-.5);
+                }
+            } else if (id==='box') {
+                const divs=[boxDivX,boxDivY,boxDivZ];
+                for (let axis=0;axis<3;axis++) {
+                    const u=(axis+1)%3,v=(axis+2)%3;
+                    for (let i=0;i<=divs[u];i++) for (let j=0;j<=divs[v];j++) {
+                        if (boxGridMode!=='internal' && i>0 && i<divs[u] && j>0 && j<divs[v]) continue;
+                        const a=[-.5,-.5,-.5];
+                        a[u]=i/divs[u]-.5; a[v]=j/divs[v]-.5;
+                        const b=a.slice(); b[axis]=.5;
+                        line(a,b);
+                    }
+                }
+            } else if (id==='icosahedron') {
+                const topology=platonicTopology(platonicType,icosahedronDivs), seen=new Set();
+                for (const [a,b] of topology.edges) {
+                    const key=Math.min(a,b)*topology.verts.length+Math.max(a,b);
+                    if (seen.has(key)) continue;
+                    seen.add(key); line(topology.verts[a].toArray(),topology.verts[b].toArray());
+                }
+            } else if (id==='torus') {
+                const sweep=THREE.MathUtils.degToRad(torusSweep), sides=torusSides>=3 ? torusSides : 0;
+                const angles=torusPreviewAngles(sides,sweep), tubeR=THREE.MathUtils.clamp(torusTubePct/100,.08,.5)*.5;
+                for (let i=0;i<torusTubeDivs;i++) {
+                    const theta=2*Math.PI*i/torusTubeDivs;
+                    path(angles.length-1,j=>torusPreviewPoint(angles[j],theta,sides,tubeR));
+                }
+                const crossSections=new Set(sides ? angles.slice(1,-1) : []);
+                if (torusDivs>1 || torusSweep<360) {
+                    for (let j=0;j<torusDivs;j++) crossSections.add(sweep*j/torusDivs);
+                    if (torusSweep<360) crossSections.add(sweep);
+                }
+                for (const phi of crossSections) path(24,j=>torusPreviewPoint(phi,2*Math.PI*j/24,sides,tubeR));
+            } else {
+                const cone=id==='triangle', sides=taperedSides(id);
+                const half=sides ? Math.PI/sides : 0, radius=.5/Math.cos(half);
+                const ribs=sides || 8, ringSteps=sides || 48;
+                const divisions=cone ? triangleDivs : cylinderDivs, cap=cone ? triangleCap : cylinderCap;
+                function rim(t,angle) {
+                    const r=radius*(cone ? 1-t : 1);
+                    return [r*Math.cos(angle),r*Math.sin(angle),t-.5];
+                }
+                for (let j=0;j<=divisions;j++) {
+                    if (cone && j===divisions) break;
+                    path(ringSteps,i=>rim(j/divisions,2*Math.PI*i/ringSteps-half));
+                }
+                for (let i=0;i<ribs;i++) {
+                    const angle=2*Math.PI*i/ribs-half, bottom=rim(0,angle), top=rim(1,angle);
+                    line(bottom,top);
+                    if (cap) {
+                        line([0,0,-.5],bottom);
+                        if (!cone) line([0,0,.5],top);
+                    }
+                }
+            }
+            const geometry=new THREE.BufferGeometry();
+            geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+            geometry.computeBoundingSphere();
+            return geometry;
+        }
+
+        function showFormVolume(mesh,id,paint) {
+            const plane=id==='plane', mode=formModes[id], wire=mode==='wireframe';
+            if (paint) mesh.material.color.copy(slotColors[0][activeMatSlot===0 ? activeColorSubSlot : 0]);
+            if (plane) {
+                mesh.visible=planeFill;
+                if (!planeOutline && !(planeGrid && (planeDivU>1 || planeDivV>1))) return;
+            } else {
+                mesh.material.opacity=mode==='solid' ? .46 : .13;
+                mesh.visible=!wire || wireSettings[id].fill;
+                if (!wire) return;
+            }
+            const key=plane ? 'plane'+mesh.userData.planeAxis : id;
+            if (formWirePreview.userData.tool!==key) {
+                replaceFormPreviewGeometry(formWirePreview,formWireGeometry(id,mesh.userData.planeAxis));
+                formWirePreview.userData.tool=key;
+            }
+            const color=paint ? slotColors[1][activeMatSlot===1 ? activeColorSubSlot : 0] : mesh.material.color;
+            formWirePreview.material.color.copy(color);
+            formWirePreview.position.copy(mesh.position);
+            formWirePreview.quaternion.copy(mesh.quaternion);
+            formWirePreview.scale.copy(mesh.scale);
+            formWirePreview.updateMatrix();
+            formWirePreview.visible=true;
         }
 
         const linePreviewCache = {start:new THREE.Vector3(), end:new THREE.Vector3(), version:-1, count:0};
@@ -3088,6 +3210,24 @@ function updatePlanePreview(start, end, isPainting) {
             ctx.fillText((s.mode==='twist'?'Half turn at ':'Half pull at ')+Number(half.toFixed(2))+' vox',256,y+h+18);
         }
         const formOptionsOffset=53, formOptionsScale=.89;
+        const formModeRows = {box:70, quadsphere:70, cylinder:60, torus:60, triangle:120, icosahedron:165};
+        const volumeButtons = [[20,140,'solid','SOLID'],[170,150,'shell','SHELL'],[330,160,'wireframe','WIRE']];
+        const sphereVolumeButtons = [[50,200,'solid','SOLID'],[262,200,'shell','SHELL']];
+        function volumeButtonsFor(tool) {
+            return tool==='quadsphere' ? sphereVolumeButtons : volumeButtons;
+        }
+        function selectFormModeAt(x,panelY) {
+            const row=formModeRows[activeTool], y=(panelY-formOptionsOffset)/formOptionsScale;
+            if (row===undefined || y<row || y>row+50) return false;
+            for (const [left,width,mode] of volumeButtonsFor(activeTool)) {
+                if (x<left || x>left+width) continue;
+                formModes[activeTool]=mode;
+                leftMenuNeedsUpdate=true;
+                if (activeTool==='quadsphere') syncDesktopSphereSection();
+                return true;
+            }
+            return false;
+        }
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
             const activeInfo=studioTools.find(item=>item.id===activeTool);
@@ -3108,6 +3248,10 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx,149,50,133,42,'2 HANDS',placement.twoHand);
                 drawButton(leftMenuCtx,289,50,201,42,placement.tilt ? 'WRIST TILT ON' : 'WRIST TILT OFF',placement.tilt);
                 leftMenuCtx.save(); leftMenuCtx.translate(0,formOptionsOffset); leftMenuCtx.scale(1,formOptionsScale);
+                const row=formModeRows[activeTool];
+                if (row!==undefined) for (const [x,w,mode,label] of volumeButtonsFor(activeTool)) {
+                    drawButton(leftMenuCtx,x,row,w,50,label,formModes[activeTool]===mode);
+                }
             }
         if (activeTool === 'brush') {
             drawButton(leftMenuCtx, 50, 70, 130, 50, 'CUBE', strokeSettings.brush.shape === 'cube'); 
@@ -3242,15 +3386,12 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx, 50, 210, 80, 50, '[-]', false); drawButton(leftMenuCtx, 140, 210, 232, 50, `Count: ${bouncyCount}`, false); drawButton(leftMenuCtx, 382, 210, 80, 50, '[+]', false);
                 drawButton(leftMenuCtx, 50, 280, 200, 50, 'CLR: PALETTE', bouncyColorMode === 'palette'); drawButton(leftMenuCtx, 262, 280, 200, 50, 'CLR: MATCH', bouncyColorMode === 'match');
             } else if (activeTool === 'box') {
-                drawButton(leftMenuCtx, 20, 70, 140, 50, 'SOLID', boxMode === 'solid'); drawButton(leftMenuCtx, 170, 70, 150, 50, 'SHELL', boxMode === 'shell'); drawButton(leftMenuCtx, 330, 70, 160, 50, 'WIRE', boxMode === 'wireframe');
-                if (boxMode === 'wireframe') { drawButton(leftMenuCtx, 20, 140, 50, 50, '-', false); drawButton(leftMenuCtx, 80, 140, 160, 50, `Thick: ${wireSettings.box.width}`, false); drawButton(leftMenuCtx, 250, 140, 50, 50, '+', false); drawButton(leftMenuCtx, 330, 140, 160, 50, `FILL: ${wireSettings.box.fill?'ON':'OFF'}`, wireSettings.box.fill); }
+                if (formModes.box === 'wireframe') { drawButton(leftMenuCtx, 20, 140, 50, 50, '-', false); drawButton(leftMenuCtx, 80, 140, 160, 50, `Thick: ${wireSettings.box.width}`, false); drawButton(leftMenuCtx, 250, 140, 50, 50, '+', false); drawButton(leftMenuCtx, 330, 140, 160, 50, `FILL: ${wireSettings.box.fill?'ON':'OFF'}`, wireSettings.box.fill); }
                 drawButton(leftMenuCtx, 20, 210, 220, 50, `Divs: ${boxGridMode.toUpperCase()}`, false); drawButton(leftMenuCtx, 250, 210, 50, 50, '-', false); drawButton(leftMenuCtx, 310, 210, 120, 50, `DThk: ${boxDivThick}`, false); drawButton(leftMenuCtx, 440, 210, 50, 50, '+', false);
                 drawButton(leftMenuCtx, 20, 280, 40, 50, '-', false); drawButton(leftMenuCtx, 70, 280, 100, 50, `DivX: ${boxDivX}`, false); drawButton(leftMenuCtx, 180, 280, 40, 50, '+', false);
                 drawButton(leftMenuCtx, 250, 280, 40, 50, '-', false); drawButton(leftMenuCtx, 300, 280, 100, 50, `DivY: ${boxDivY}`, false); drawButton(leftMenuCtx, 410, 280, 40, 50, '+', false);
                 drawButton(leftMenuCtx, 20, 350, 40, 50, '-', false); drawButton(leftMenuCtx, 70, 350, 100, 50, `DivZ: ${boxDivZ}`, false); drawButton(leftMenuCtx, 180, 350, 40, 50, '+', false);
             } else if (activeTool === 'quadsphere') {
-                drawButton(leftMenuCtx,50,70,200,50,'SOLID',sphereMode==='solid');
-                drawButton(leftMenuCtx,262,70,200,50,'SHELL',sphereMode==='shell');
                 studioSection(leftMenuCtx,'Height from top',155);
                 for (const [edge,y] of [['from',178],['to',244]]) {
                     drawButton(leftMenuCtx,28,y,60,50,'−1',false);
@@ -3260,12 +3401,11 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx,28,318,146,48,'TOP HALF',sphereSection.from===0 && sphereSection.to===50);
                 drawButton(leftMenuCtx,183,318,146,48,'BOTTOM HALF',sphereSection.from===50 && sphereSection.to===100);
                 drawButton(leftMenuCtx,338,318,146,48,'WHOLE',sphereSection.from===0 && sphereSection.to===100);
-                if (sphereMode==='shell') drawButton(leftMenuCtx,28,391,456,48,sphereSection.cap?'CUT FACES: CAPPED':'CUT FACES: OPEN',sphereSection.cap);
+                if (formModes.quadsphere==='shell') drawButton(leftMenuCtx,28,391,456,48,sphereSection.cap?'CUT FACES: CAPPED':'CUT FACES: OPEN',sphereSection.cap);
             } else if (activeTool === 'cylinder') {
-                drawButton(leftMenuCtx, 20, 60, 140, 50, 'SOLID', cylinderMode === 'solid'); drawButton(leftMenuCtx, 170, 60, 150, 50, 'SHELL', cylinderMode === 'shell'); drawButton(leftMenuCtx, 330, 60, 160, 50, 'WIRE', cylinderMode === 'wireframe');
                 drawButton(leftMenuCtx, 20, 120, 140, 50, 'AXIS: X', cylinderAxis === 'X'); drawButton(leftMenuCtx, 170, 120, 150, 50, 'AXIS: Y', cylinderAxis === 'Y'); drawButton(leftMenuCtx, 330, 120, 160, 50, 'AXIS: Z', cylinderAxis === 'Z');
                 drawButton(leftMenuCtx, 20, 180, 50, 50, '-', false); drawButton(leftMenuCtx, 80, 180, 160, 50, `Sides: ${cylinderSides === 0 ? 'ROUND' : cylinderSides}`, false); drawButton(leftMenuCtx, 250, 180, 50, 50, '+', false);
-                if (cylinderMode !== 'solid') drawButton(leftMenuCtx, 310, 180, 150, 50, `CAP: ${cylinderCap?'ON':'OFF'}`, cylinderCap);
+                if (formModes.cylinder !== 'solid') drawButton(leftMenuCtx, 310, 180, 150, 50, `CAP: ${cylinderCap?'ON':'OFF'}`, cylinderCap);
                 
                 // New Divisions Controls
                 drawButton(leftMenuCtx, 20, 240, 50, 50, '-', false); 
@@ -3275,16 +3415,13 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx, 330, 240, 100, 50, `DThk: ${cylinderDivThick}`, false); 
                 drawButton(leftMenuCtx, 440, 240, 50, 50, '+', false);
 
-                if (cylinderMode === 'wireframe') { 
+                if (formModes.cylinder === 'wireframe') { 
                     drawButton(leftMenuCtx, 20, 300, 50, 50, '-', false); 
                     drawButton(leftMenuCtx, 80, 300, 160, 50, `Thick: ${wireSettings.cylinder.width}`, false); 
                     drawButton(leftMenuCtx, 250, 300, 50, 50, '+', false); 
                     drawButton(leftMenuCtx, 330, 300, 160, 50, `FILL: ${wireSettings.cylinder.fill?'ON':'OFF'}`, wireSettings.cylinder.fill); 
                 }
             } else if (activeTool === 'torus') {
-                drawButton(leftMenuCtx, 20, 60, 140, 50, 'SOLID', torusMode === 'solid');
-                drawButton(leftMenuCtx, 170, 60, 150, 50, 'SHELL', torusMode === 'shell');
-                drawButton(leftMenuCtx, 330, 60, 160, 50, 'WIRE', torusMode === 'wireframe');
                 drawButton(leftMenuCtx, 20, 120, 140, 50, 'AXIS: X', torusAxis === 'X');
                 drawButton(leftMenuCtx, 170, 120, 150, 50, 'AXIS: Y', torusAxis === 'Y');
                 drawButton(leftMenuCtx, 330, 120, 160, 50, 'AXIS: Z', torusAxis === 'Z');
@@ -3304,7 +3441,7 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx, 376, 300, 32, 50, '-', false);
                 drawButton(leftMenuCtx, 412, 300, 42, 50, `T:${torusDivThick}`, false);
                 drawButton(leftMenuCtx, 458, 300, 32, 50, '+', false);
-                if (torusMode === 'wireframe') {
+                if (formModes.torus === 'wireframe') {
                     drawButton(leftMenuCtx, 20, 360, 50, 50, '-', false);
                     drawButton(leftMenuCtx, 80, 360, 160, 50, `Thick: ${wireSettings.torus.width}`, false);
                     drawButton(leftMenuCtx, 250, 360, 50, 50, '+', false);
@@ -3315,11 +3452,6 @@ function updatePlanePreview(start, end, isPainting) {
                 // UI: Cone vs Pyramid
                 drawButton(leftMenuCtx, 20, 60, 225, 50, 'CONE', triangleType === 'cone'); 
                 drawButton(leftMenuCtx, 265, 60, 225, 50, 'PYRAMID', triangleType === 'pyramid');
-                
-                // UI: Mode Selection
-                drawButton(leftMenuCtx, 20, 120, 140, 50, 'SOLID', triangleMode === 'solid'); 
-                drawButton(leftMenuCtx, 170, 120, 150, 50, 'SHELL', triangleMode === 'shell'); 
-                drawButton(leftMenuCtx, 330, 120, 160, 50, 'WIRE', triangleMode === 'wireframe');
                 
                 // UI: Axis Selection
                 drawButton(leftMenuCtx, 20, 180, 140, 50, 'AXIS: X', triangleAxis === 'X'); 
@@ -3334,12 +3466,12 @@ function updatePlanePreview(start, end, isPainting) {
                 }
                 
                 // UI: Cap Toggle (only for Shell/Wire)
-                if (triangleMode !== 'solid') {
+                if (formModes.triangle !== 'solid') {
                     drawButton(leftMenuCtx, 330, 240, 162, 50, `CAP: ${triangleCap?'ON':'OFF'}`, triangleCap);
                 }
 
                 // UI: Wireframe thickness
-                if (triangleMode === 'wireframe') { 
+                if (formModes.triangle === 'wireframe') { 
                     drawButton(leftMenuCtx, 20, 300, 50, 50, '-', false); 
                     drawButton(leftMenuCtx, 80, 300, 160, 50, `Thick: ${wireSettings.triangle.width}`, false); 
                     drawButton(leftMenuCtx, 250, 300, 50, 50, '+', false); 
@@ -3359,9 +3491,8 @@ function updatePlanePreview(start, end, isPainting) {
                 drawButton(leftMenuCtx, 20, 420, 470, 50, `Grid Placement: ${triangleGridMode.toUpperCase()}`, false);
             } else if (activeTool === 'icosahedron') {
                 drawButton(leftMenuCtx, 20, 60, 225, 45, 'TETRA', platonicType === 'tetrahedron'); drawButton(leftMenuCtx, 265, 60, 225, 45, 'OCTA', platonicType === 'octahedron'); drawButton(leftMenuCtx, 20, 110, 225, 45, 'ICOSA', platonicType === 'icosahedron'); drawButton(leftMenuCtx, 265, 110, 225, 45, 'DODECA', platonicType === 'dodecahedron');
-                drawButton(leftMenuCtx, 20, 165, 140, 50, 'SOLID', icosahedronMode === 'solid'); drawButton(leftMenuCtx, 170, 165, 150, 50, 'SHELL', icosahedronMode === 'shell'); drawButton(leftMenuCtx, 330, 165, 160, 50, 'WIRE', icosahedronMode === 'wireframe');
                 drawButton(leftMenuCtx, 20, 225, 220, 50, `LOCK RATIO: ${icosahedronLock ? 'ON' : 'OFF'}`, icosahedronLock); if (platonicType !== 'dodecahedron') { drawButton(leftMenuCtx, 250, 225, 50, 50, '-', false); drawButton(leftMenuCtx, 310, 225, 130, 50, `Divs: ${icosahedronDivs}`, false); drawButton(leftMenuCtx, 450, 225, 42, 50, '+', false); }
-                if (icosahedronMode === 'wireframe') { drawButton(leftMenuCtx, 20, 285, 50, 50, '-', false); drawButton(leftMenuCtx, 80, 285, 160, 50, `Thick: ${wireSettings.icosahedron.width}`, false); drawButton(leftMenuCtx, 250, 285, 50, 50, '+', false); drawButton(leftMenuCtx, 330, 285, 160, 50, `FILL: ${wireSettings.icosahedron.fill?'ON':'OFF'}`, wireSettings.icosahedron.fill); }
+                if (formModes.icosahedron === 'wireframe') { drawButton(leftMenuCtx, 20, 285, 50, 50, '-', false); drawButton(leftMenuCtx, 80, 285, 160, 50, `Thick: ${wireSettings.icosahedron.width}`, false); drawButton(leftMenuCtx, 250, 285, 50, 50, '+', false); drawButton(leftMenuCtx, 330, 285, 160, 50, `FILL: ${wireSettings.icosahedron.fill?'ON':'OFF'}`, wireSettings.icosahedron.fill); }
             } else if (activeTool === 'plane') {
                 drawButton(leftMenuCtx, 30, 70, 150, 50, `OUTLINE: ${planeOutline?'ON':'OFF'}`, planeOutline); drawButton(leftMenuCtx, 190, 70, 50, 50, '-', false); drawButton(leftMenuCtx, 250, 70, 160, 50, `O-Thick: ${planeOutlineThick}`, false); drawButton(leftMenuCtx, 420, 70, 50, 50, '+', false);
                 drawButton(leftMenuCtx, 30, 140, 100, 50, `FILL: ${planeFill?'ON':'OFF'}`, planeFill); drawButton(leftMenuCtx, 140, 140, 100, 50, `GRID: ${planeGrid?'ON':'OFF'}`, planeGrid); drawButton(leftMenuCtx, 250, 140, 40, 50, '-', false); drawButton(leftMenuCtx, 300, 140, 120, 50, `G-Thick: ${planeGridThick}`, false); drawButton(leftMenuCtx, 430, 140, 40, 50, '+', false);
@@ -3438,6 +3569,8 @@ function updatePlanePreview(start, end, isPainting) {
                     else if (cx>=289 && cx<=490) changeFormPlacement('tilt');
                     return;
                 }
+                if (selectFormModeAt(cx,cy)) return;
+                formWirePreview.userData.tool=null;
                 cy=(cy-formOptionsOffset)/formOptionsScale;
             }
             if (activeTool === 'select' && hasSelection) {
@@ -3617,29 +3750,23 @@ if (cy >= 60 && cy <= 90) {
                 if (cy >= 280 && cy <= 330) { if (cx >= 50 && cx <= 250) bouncyColorMode = 'palette'; if (cx >= 262 && cx <= 462) bouncyColorMode = 'match'; }
             } else if (activeTool === 'triangle') {
                 if (cy >= 60 && cy <= 110) { if (cx >= 20 && cx <= 245) triangleType = 'cone'; if (cx >= 265 && cx <= 490) triangleType = 'pyramid'; } 
-                else if (cy >= 120 && cy <= 170) { if (cx >= 20 && cx <= 160) triangleMode = 'solid'; if (cx >= 170 && cx <= 320) triangleMode = 'shell'; if (cx >= 330 && cx <= 490) triangleMode = 'wireframe'; } 
                 else if (cy >= 180 && cy <= 230) { if (cx >= 20 && cx <= 160) triangleAxis = 'X'; if (cx >= 170 && cx <= 320) triangleAxis = 'Y'; if (cx >= 330 && cx <= 490) triangleAxis = 'Z'; } 
-                else if (cy >= 240 && cy <= 290) { if (triangleType === 'pyramid') { if (cx >= 20 && cx <= 70) pyramidLegs = Math.max(3, pyramidLegs - 1); if (cx >= 250 && cx <= 300) pyramidLegs = Math.min(12, pyramidLegs + 1); } if (triangleMode !== 'solid' && cx >= 330 && cx <= 492) triangleCap = !triangleCap; } 
-                else if (cy >= 300 && cy <= 350 && triangleMode === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.triangle.width = Math.max(1, wireSettings.triangle.width - 1); if (cx >= 250 && cx <= 300) wireSettings.triangle.width = Math.min(5, wireSettings.triangle.width + 1); if (cx >= 330 && cx <= 490) wireSettings.triangle.fill = !wireSettings.triangle.fill; } 
+                else if (cy >= 240 && cy <= 290) { if (triangleType === 'pyramid') { if (cx >= 20 && cx <= 70) pyramidLegs = Math.max(3, pyramidLegs - 1); if (cx >= 250 && cx <= 300) pyramidLegs = Math.min(12, pyramidLegs + 1); } if (formModes.triangle !== 'solid' && cx >= 330 && cx <= 492) triangleCap = !triangleCap; } 
+                else if (cy >= 300 && cy <= 350 && formModes.triangle === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.triangle.width = Math.max(1, wireSettings.triangle.width - 1); if (cx >= 250 && cx <= 300) wireSettings.triangle.width = Math.min(5, wireSettings.triangle.width + 1); if (cx >= 330 && cx <= 490) wireSettings.triangle.fill = !wireSettings.triangle.fill; } 
                 else if (cy >= 360 && cy <= 410) { if (cx >= 20 && cx <= 70) triangleDivs = Math.max(1, triangleDivs - 1); if (cx >= 210 && cx <= 260) triangleDivs = Math.min(20, triangleDivs + 1); if (cx >= 270 && cx <= 320) triangleDivThick = Math.max(1, triangleDivThick - 1); if (cx >= 440 && cx <= 490) triangleDivThick = Math.min(10, triangleDivThick + 1); } 
                 else if (cy >= 420 && cy <= 470 && cx >= 20 && cx <= 490) triangleGridMode = (triangleGridMode === 'internal') ? 'surface' : 'internal';
             } else if (activeTool === 'cylinder') {
-                if (cy >= 60 && cy <= 110) { if (cx >= 20 && cx <= 160) cylinderMode = 'solid'; if (cx >= 170 && cx <= 320) cylinderMode = 'shell'; if (cx >= 330 && cx <= 490) cylinderMode = 'wireframe'; } 
-                else if (cy >= 120 && cy <= 170) { if (cx >= 20 && cx <= 160) cylinderAxis = 'X'; if (cx >= 170 && cx <= 320) cylinderAxis = 'Y'; if (cx >= 330 && cx <= 490) cylinderAxis = 'Z'; } 
-                else if (cy >= 180 && cy <= 230) { if (cx >= 20 && cx <= 70) { if (cylinderSides === 0) cylinderSides = 32; else if (cylinderSides > 3) cylinderSides--; else cylinderSides = 0; } if (cx >= 250 && cx <= 300) { if (cylinderSides === 0) cylinderSides = 3; else if (cylinderSides < 32) cylinderSides++; else cylinderSides = 0; } if (cylinderMode !== 'solid' && cx >= 310 && cx <= 460) cylinderCap = !cylinderCap; } 
+                if (cy >= 120 && cy <= 170) { if (cx >= 20 && cx <= 160) cylinderAxis = 'X'; if (cx >= 170 && cx <= 320) cylinderAxis = 'Y'; if (cx >= 330 && cx <= 490) cylinderAxis = 'Z'; } 
+                else if (cy >= 180 && cy <= 230) { if (cx >= 20 && cx <= 70) { if (cylinderSides === 0) cylinderSides = 32; else if (cylinderSides > 3) cylinderSides--; else cylinderSides = 0; } if (cx >= 250 && cx <= 300) { if (cylinderSides === 0) cylinderSides = 3; else if (cylinderSides < 32) cylinderSides++; else cylinderSides = 0; } if (formModes.cylinder !== 'solid' && cx >= 310 && cx <= 460) cylinderCap = !cylinderCap; } 
                 else if (cy >= 240 && cy <= 290) { 
                     if (cx >= 20 && cx <= 70) cylinderDivs = Math.max(1, cylinderDivs - 1); 
                     if (cx >= 210 && cx <= 260) cylinderDivs = Math.min(20, cylinderDivs + 1); 
                     if (cx >= 270 && cx <= 320) cylinderDivThick = Math.max(1, cylinderDivThick - 1); 
                     if (cx >= 440 && cx <= 490) cylinderDivThick = Math.min(10, cylinderDivThick + 1); 
                 }
-                else if (cy >= 300 && cy <= 350 && cylinderMode === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.cylinder.width = Math.max(1, wireSettings.cylinder.width - 1); if (cx >= 250 && cx <= 300) wireSettings.cylinder.width = Math.min(5, wireSettings.cylinder.width + 1); if (cx >= 330 && cx <= 490) wireSettings.cylinder.fill = !wireSettings.cylinder.fill; }
+                else if (cy >= 300 && cy <= 350 && formModes.cylinder === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.cylinder.width = Math.max(1, wireSettings.cylinder.width - 1); if (cx >= 250 && cx <= 300) wireSettings.cylinder.width = Math.min(5, wireSettings.cylinder.width + 1); if (cx >= 330 && cx <= 490) wireSettings.cylinder.fill = !wireSettings.cylinder.fill; }
             } else if (activeTool === 'torus') {
-                if (cy >= 60 && cy <= 110) {
-                    if (cx >= 20 && cx <= 160) torusMode = 'solid';
-                    if (cx >= 170 && cx <= 320) torusMode = 'shell';
-                    if (cx >= 330 && cx <= 490) torusMode = 'wireframe';
-                } else if (cy >= 120 && cy <= 170) {
+                if (cy >= 120 && cy <= 170) {
                     if (cx >= 20 && cx <= 160) torusAxis = 'X';
                     if (cx >= 170 && cx <= 320) torusAxis = 'Y';
                     if (cx >= 330 && cx <= 490) torusAxis = 'Z';
@@ -3657,7 +3784,7 @@ if (cy >= 60 && cy <= 90) {
                     if (cx >= 333 && cx <= 368) torusTubeDivs = Math.min(32, torusTubeDivs + 1);
                     if (cx >= 376 && cx <= 408) torusDivThick = Math.max(1, torusDivThick - 1);
                     if (cx >= 458 && cx <= 490) torusDivThick = Math.min(10, torusDivThick + 1);
-                } else if (cy >= 360 && cy <= 410 && torusMode === 'wireframe') {
+                } else if (cy >= 360 && cy <= 410 && formModes.torus === 'wireframe') {
                     if (cx >= 20 && cx <= 70) wireSettings.torus.width = Math.max(1, wireSettings.torus.width - 1);
                     if (cx >= 250 && cx <= 300) wireSettings.torus.width = Math.min(5, wireSettings.torus.width + 1);
                     if (cx >= 330 && cx <= 490) wireSettings.torus.fill = !wireSettings.torus.fill;
@@ -3665,20 +3792,14 @@ if (cy >= 60 && cy <= 90) {
             } else if (activeTool === 'icosahedron') {
                 if (cy >= 60 && cy <= 105) { if (cx >= 20 && cx <= 245) platonicType = 'tetrahedron'; if (cx >= 265 && cx <= 490) platonicType = 'octahedron'; } 
                 else if (cy >= 110 && cy <= 155) { if (cx >= 20 && cx <= 245) platonicType = 'icosahedron'; if (cx >= 265 && cx <= 490) platonicType = 'dodecahedron'; } 
-                else if (cy >= 165 && cy <= 215) { if (cx >= 20 && cx <= 160) icosahedronMode = 'solid'; if (cx >= 170 && cx <= 320) icosahedronMode = 'shell'; if (cx >= 330 && cx <= 490) icosahedronMode = 'wireframe'; } 
                 else if (cy >= 225 && cy <= 275) { if (cx >= 20 && cx <= 240) icosahedronLock = !icosahedronLock; if (platonicType !== 'dodecahedron') { if (cx >= 250 && cx <= 300) icosahedronDivs = Math.max(1, icosahedronDivs - 1); if (cx >= 450 && cx <= 492) icosahedronDivs = Math.min(5, icosahedronDivs + 1); } } 
-                else if (cy >= 285 && cy <= 335 && icosahedronMode === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.icosahedron.width = Math.max(1, wireSettings.icosahedron.width - 1); if (cx >= 250 && cx <= 300) wireSettings.icosahedron.width = Math.min(5, wireSettings.icosahedron.width + 1); if (cx >= 330 && cx <= 490) wireSettings.icosahedron.fill = !wireSettings.icosahedron.fill; }
+                else if (cy >= 285 && cy <= 335 && formModes.icosahedron === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.icosahedron.width = Math.max(1, wireSettings.icosahedron.width - 1); if (cx >= 250 && cx <= 300) wireSettings.icosahedron.width = Math.min(5, wireSettings.icosahedron.width + 1); if (cx >= 330 && cx <= 490) wireSettings.icosahedron.fill = !wireSettings.icosahedron.fill; }
             } else if (activeTool === 'box') {
-                if (cy >= 70 && cy <= 120) { if (cx >= 20 && cx <= 160) boxMode = 'solid'; if (cx >= 170 && cx <= 320) boxMode = 'shell'; if (cx >= 330 && cx <= 490) boxMode = 'wireframe'; } 
-                else if (cy >= 140 && cy <= 190 && boxMode === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.box.width = Math.max(1, wireSettings.box.width - 1); if (cx >= 250 && cx <= 300) wireSettings.box.width = Math.min(5, wireSettings.box.width + 1); if (cx >= 330 && cx <= 490) wireSettings.box.fill = !wireSettings.box.fill; } 
+                if (cy >= 140 && cy <= 190 && formModes.box === 'wireframe') { if (cx >= 20 && cx <= 70) wireSettings.box.width = Math.max(1, wireSettings.box.width - 1); if (cx >= 250 && cx <= 300) wireSettings.box.width = Math.min(5, wireSettings.box.width + 1); if (cx >= 330 && cx <= 490) wireSettings.box.fill = !wireSettings.box.fill; } 
                 else if (cy >= 210 && cy <= 260) { if (cx >= 20 && cx <= 240) boxGridMode = boxGridMode === 'internal' ? 'surface' : 'internal'; if (cx >= 250 && cx <= 300) boxDivThick = Math.max(1, boxDivThick - 1); if (cx >= 440 && cx <= 490) boxDivThick = Math.min(10, boxDivThick + 1); } 
                 else if (cy >= 280 && cy <= 330) { if (cx >= 20 && cx <= 60) boxDivX = Math.max(1, boxDivX - 1); if (cx >= 180 && cx <= 220) boxDivX = Math.min(20, boxDivX + 1); if (cx >= 250 && cx <= 290) boxDivY = Math.max(1, boxDivY - 1); if (cx >= 410 && cx <= 450) boxDivY = Math.min(20, boxDivY + 1); } 
                 else if (cy >= 350 && cy <= 400) { if (cx >= 20 && cx <= 60) boxDivZ = Math.max(1, boxDivZ - 1); if (cx >= 180 && cx <= 220) boxDivZ = Math.min(20, boxDivZ + 1); }
             } else if (activeTool === 'quadsphere') {
-                if (cy>=70 && cy<=120) {
-                    if (cx>=50 && cx<=250) sphereMode='solid';
-                    if (cx>=262 && cx<=462) sphereMode='shell';
-                }
                 for (const [edge,y] of [['from',178],['to',244]]) if (cy>=y && cy<=y+50) {
                     if (cx>=28 && cx<=88) setSpherePercent(edge,sphereSection[edge]-1);
                     if (cx>=98 && cx<=414) {
@@ -3692,7 +3813,7 @@ if (cy >= 60 && cy <= 90) {
                     if (cx>=183 && cx<=329) {sphereSection.from=50;sphereSection.to=100;}
                     if (cx>=338 && cx<=484) {sphereSection.from=0;sphereSection.to=100;}
                 }
-                if (sphereMode==='shell' && cy>=391 && cy<=439 && cx>=28 && cx<=484) sphereSection.cap=!sphereSection.cap;
+                if (formModes.quadsphere==='shell' && cy>=391 && cy<=439 && cx>=28 && cx<=484) sphereSection.cap=!sphereSection.cap;
                 syncDesktopSphereSection();
             } else if (activeTool === 'plane') {
                 if (cy >= 70 && cy <= 120) { if (cx >= 30 && cx <= 180) planeOutline = !planeOutline; if (planeOutline) { if (cx >= 190 && cx <= 240) planeOutlineThick = Math.max(1, planeOutlineThick - 1); if (cx >= 420 && cx <= 470) planeOutlineThick = Math.min(10, planeOutlineThick + 1); } } 
@@ -4078,10 +4199,16 @@ if (cy >= 60 && cy <= 90) {
                 profile.shape = shape === 'sphere' || (id === 'brush' && shape === 'ribbon') ? shape : 'cube';
                 profile.volume = (stored?.volume ?? saved.brushVolume) === 'solid' ? 'solid' : 'shell';
             }
+            for (const id of Object.keys(formModes)) {
+                const savedMode=saved[id==='quadsphere' ? 'sphereMode' : id+'Mode'];
+                const mode=savedMode==='wire' ? 'wireframe' : savedMode;
+                if (mode==='solid' || mode==='shell' || (mode==='wireframe' && wireSettings[id])) formModes[id]=mode;
+            }
+            formWirePreview.userData.tool=null;
             for (const [id, profile] of Object.entries(wireSettings)) {
                 const stored = saved.wireSettings?.[id];
                 profile.width = bounded(stored?.width ?? saved.wireWidth, 5);
-                profile.fill = (stored?.fill ?? saved.wireFill) !== false;
+                profile.fill = (stored?.fill ?? saved.wireFill) === true;
             }
         }
         function restoreToolHistory(saved) {
@@ -5117,11 +5244,11 @@ if (cy >= 60 && cy <= 90) {
                 tl: {
                     activeTool, extrudeAxis, extrudeAdjoining, extrudeColorMode, extrudeAdjoiningFilter, extrudeVolumeMode,
                     softSculpt: softSettings, relax: relaxSettings, strokeSettings, lastToolByPage, recentToolIds, brushShape: strokeSettings.brush.shape, brushVolume: strokeSettings.brush.volume, brushSize: strokeSettings.brush.size, brushPressureMode, sculptSize, sculptDensity, sculptPressureMode,
-                    bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
-                    sphereMode, sphereSection:{...sphereSection}, cylinderMode, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
-                    torusMode, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
-                    triangleType, triangleMode, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
-                    icosahedronMode, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
+                    bouncyRadius, bouncySpeed, bouncyCount, bouncyColorMode, boxMode: formModes.box, boxGridMode, boxDivX, boxDivY, boxDivZ, boxDivThick,
+                    sphereMode: formModes.quadsphere, sphereSection:{...sphereSection}, cylinderMode: formModes.cylinder, cylinderSides, cylinderAxis, cylinderCap, cylinderDivs, cylinderDivThick,
+                    torusMode: formModes.torus, torusSides, torusAxis, torusTubePct, torusSweep, torusDivs, torusTubeDivs, torusDivThick,
+                    triangleType, triangleMode: formModes.triangle, triangleAxis, triangleGridMode, triangleDivs, triangleDivThick, triangleCap, pyramidLegs,
+                    icosahedronMode: formModes.icosahedron, icosahedronDivs, icosahedronLock, platonicType, wireSettings, wireWidth: (wireSettings[activeTool] || wireSettings.box).width, wireFill: (wireSettings[activeTool] || wireSettings.box).fill,
                     paintMode, paintAction, paintStrength, planeOutline, planeOutlineThick, planeFill, planeGrid, planeGridThick, planeDivU, planeDivV, planeThick,
                     formPlacement, lineMode, lineType, lineDrawMode, lineSheetType, lineColorMode, arcBulge, arcControlMode, arcTilt
                 }
@@ -5509,20 +5636,16 @@ if (cy >= 60 && cy <= 90) {
                     if (t.bouncySpeed !== undefined) bouncySpeed = t.bouncySpeed;
                     if (t.bouncyCount !== undefined) bouncyCount = t.bouncyCount;
                     if (t.bouncyColorMode !== undefined) bouncyColorMode = t.bouncyColorMode;
-                    if (t.boxMode !== undefined) boxMode = t.boxMode;
                     if (t.boxGridMode !== undefined) boxGridMode = t.boxGridMode;
                     if (t.boxDivX !== undefined) boxDivX = t.boxDivX;
                     if (t.boxDivY !== undefined) boxDivY = t.boxDivY;
                     if (t.boxDivZ !== undefined) boxDivZ = t.boxDivZ;
                     if (t.boxDivThick !== undefined) boxDivThick = t.boxDivThick;
-                    if (t.sphereMode !== undefined) sphereMode = t.sphereMode;
-                    if (t.cylinderMode !== undefined) cylinderMode = t.cylinderMode;
                     if (t.cylinderSides !== undefined) cylinderSides = t.cylinderSides;
                     if (t.cylinderAxis !== undefined) cylinderAxis = t.cylinderAxis;
                     if (t.cylinderCap !== undefined) cylinderCap = t.cylinderCap;
                     if (t.cylinderDivs !== undefined) cylinderDivs = t.cylinderDivs;
                     if (t.cylinderDivThick !== undefined) cylinderDivThick = t.cylinderDivThick;
-                    if (t.torusMode !== undefined) torusMode = t.torusMode;
                     if (t.torusSides !== undefined) torusSides = t.torusSides;
                     if (t.torusAxis !== undefined) torusAxis = t.torusAxis;
                     if (t.torusTubePct !== undefined) torusTubePct = t.torusTubePct;
@@ -5531,14 +5654,12 @@ if (cy >= 60 && cy <= 90) {
                     if (t.torusTubeDivs !== undefined) torusTubeDivs = t.torusTubeDivs;
                     if (t.torusDivThick !== undefined) torusDivThick = t.torusDivThick;
                     if (t.triangleType !== undefined) triangleType = t.triangleType;
-                    if (t.triangleMode !== undefined) triangleMode = t.triangleMode;
                     if (t.triangleAxis !== undefined) triangleAxis = t.triangleAxis;
                     if (t.triangleGridMode !== undefined) triangleGridMode = t.triangleGridMode;
                     if (t.triangleDivs !== undefined) triangleDivs = t.triangleDivs;
                     if (t.triangleDivThick !== undefined) triangleDivThick = t.triangleDivThick;
                     if (t.triangleCap !== undefined) triangleCap = t.triangleCap;
                     if (t.pyramidLegs !== undefined) pyramidLegs = t.pyramidLegs;
-                    if (t.icosahedronMode !== undefined) icosahedronMode = t.icosahedronMode;
                     if (t.icosahedronDivs !== undefined) icosahedronDivs = t.icosahedronDivs;
                     if (t.icosahedronLock !== undefined) icosahedronLock = t.icosahedronLock;
                     if (t.platonicType !== undefined) platonicType = t.platonicType;
@@ -8045,6 +8166,7 @@ if (cy >= 60 && cy <= 90) {
             icosahedron:[polyPreviewMesh,updateIcosahedronPreview]
         };
         const formPreviewMeshes=new Set(Object.values(formViews).map(([mesh])=>mesh));
+        formPreviewMeshes.add(formWirePreview);
         const formPose={start:new THREE.Vector3(),end:new THREE.Vector3(),pivot:new THREE.Vector3(),
             rotation:new THREE.Quaternion(),tilted:false};
         const formWorldQ=new THREE.Quaternion(), formInverseQ=new THREE.Quaternion();
@@ -8118,6 +8240,7 @@ if (cy >= 60 && cy <= 90) {
         }
         function showFormPlacement() {
             const g=formGesture, settings=formPlacement[activeTool];
+            formWirePreview.visible=false;
             if (!settings) return;
             if (g && !formHandsReady(g.owner,g.two)) { discardFormGesture(true); return; }
             const [mesh,preview]=formViews[activeTool];
@@ -8125,13 +8248,14 @@ if (cy >= 60 && cy <= 90) {
                 isColorPicking || leftMenuHovered || colorMenuHovered || globalMenuHovered || rightMenuHovered)) {
                 mesh.visible=false; return;
             }
-            const pose=readFormPose(g);
+            const pose=readFormPose(g), paint=g ? g.paint : true;
             mesh.quaternion.identity();
-            preview(pose.start,pose.end,g ? g.paint : true);
+            preview(pose.start,pose.end,paint);
             if (pose.tilted) {
                 mesh.position.applyQuaternion(pose.rotation).add(pose.pivot);
                 mesh.quaternion.premultiply(pose.rotation); mesh.updateMatrix();
             }
+            if (activeTool==='plane' || wireSettings[activeTool]) showFormVolume(mesh,activeTool,paint);
         }
 
         // A scan run is a rotated prism one local voxel wide on two axes.
@@ -8402,9 +8526,9 @@ if (cy >= 60 && cy <= 90) {
             const edge=Number(!!(x&2))+Number(!!(y&2))+Number(!!(z&2))>=2;
             const crossing=Number(!!(x&6))+Number(!!(y&6))+Number(!!(z&6))>=2;
             const grid=div && crossing && (internal || face);
-            if (mode!=='solid' && clear && !face && !(grid && internal)) return FORM_ERASE;
-            if (mode==='wireframe') return edge || grid ? 1 : fill && face ? 0 : FORM_SKIP;
-            return grid ? 1 : mode==='solid' || face ? 0 : FORM_SKIP;
+            if (grid || (mode==='wireframe' && edge)) return 1;
+            if (mode==='solid' || (face && (mode!=='wireframe' || fill))) return 0;
+            return clear ? FORM_ERASE : FORM_SKIP;
         }
 
         function* writeFormWire(f,x,y,z) {
@@ -8468,7 +8592,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function flatForm(f,b,plane) {
-            const lo=b.lo.slice(), hi=b.hi.slice(), mode=boxMode, grid=boxGridMode==='internal';
+            const lo=b.lo.slice(), hi=b.hi.slice(), mode=formModes.box, grid=boxGridMode==='internal';
             const fill=plane ? planeFill : wireSettings.box.fill, clear=clearInterior;
             let width=[wireSettings.box.width,wireSettings.box.width,wireSettings.box.width];
             let divisions=[boxDivX,boxDivY,boxDivZ], thickness=boxDivThick;
@@ -8491,7 +8615,7 @@ if (cy >= 60 && cy <= 90) {
                 : wireSettings.box.width>1 || thickness>1 || grid;
             const volume=hi.reduce((acc,n,i)=>acc*(n-lo[i]+1),1);
             if (plane ? fill : mode==='solid') checkDenseForm(f,volume);
-            function* drawBands(writer,onlySlot=null) {
+            function* drawBands(writer,onlySlot=null,mapSlot=null) {
                 for (const xb of bands[0]) {
                     const strips=[];
                     for (const yb of bands[1]) {
@@ -8500,7 +8624,7 @@ if (cy >= 60 && cy <= 90) {
                         if (!spans) {
                             spans=[];
                             for (const zb of bands[2]) {
-                                const slot=plane ? ((xb.flags|yb.flags|zb.flags)&6 ? 1 : fill ? 0 : !f.paint && clear ? FORM_ERASE : FORM_SKIP)
+                                const slot=plane ? ((xb.flags|yb.flags|zb.flags)&6 ? 1 : fill ? 0 : clear ? FORM_ERASE : FORM_SKIP)
                                     : boxSlot(xb.flags,yb.flags,zb.flags,mode,grid,fill,clear && f.paint);
                                 if (slot===FORM_SKIP) continue;
                                 const prev=spans[spans.length-1];
@@ -8515,14 +8639,17 @@ if (cy >= 60 && cy <= 90) {
                     if (!strips.length) continue;
                     for (let x=xb.a; x<=xb.b; x++) {
                         for (const {yb,spans} of strips) for (let y=yb.a; y<=yb.b; y++) {
-                            for (const s of spans) yield* formSpan(writer,x,y,s.a,s.b,s.slot);
+                            for (const s of spans) yield* formSpan(writer,x,y,s.a,s.b,mapSlot ? mapSlot(s.slot) : s.slot);
+                            if (++writer.ticks>=192) { writer.ticks=0; yield; }
                         }
                     }
                 }
             }
+            const hasWires=plane ? planeOutline || (planeGrid && (planeDivU>1 || planeDivV>1)) : mode==='wireframe';
             return formWithCopies(f,{lo,hi},writer=>(function*(){
-                if (writer.turn && !writer.turn.gridTurn && !fill && (plane || mode==='wireframe')) {
-                    if (broadWires) yield* drawBands(writer);
+                if (writer.turn && !writer.turn.gridTurn && hasWires) {
+                    if (fill || broadWires) yield* drawBands(writer,null,broadWires ? null : slot=>slot===1 ? 0 : slot);
+                    else if (clear && writer.paint && totalActiveVoxels) yield* drawBands(writer,null,()=>FORM_ERASE);
                     else if (clear) yield* drawBands(writer,FORM_ERASE);
                     yield* connectFormWires(writer,[0,1,2],local=>drawBands(local,1));
                 } else yield* drawBands(writer);
@@ -8530,7 +8657,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         function sphereForm(f,b) {
-            const solid=sphereMode==='solid', clear=f.paint && clearInterior;
+            const solid=formModes.quadsphere==='solid', clear=f.paint && clearInterior;
             const [lowY,highY]=sphereCutLayers(b.lo[1],b.hi[1],sphereSection);
             const cap=sphereSection.cap;
             prepareFormWriter(f,b.lo,b.hi);
@@ -8718,7 +8845,7 @@ if (cy >= 60 && cy <= 90) {
             const axis=(cone ? triangleAxis : ring ? torusAxis : cylinderAxis);
             const wAxis='XYZ'.indexOf(axis), uAxis=wAxis===0 ? 1 : 0, vAxis=wAxis===2 ? 1 : 2;
             const c=b.hi.map((n,i)=>(n+b.lo[i])/2), r=b.hi.map((n,i)=>(n-b.lo[i])/2);
-            const sides=cone ? (triangleType==='cone' ? 0 : triangleType==='tetra' ? 3 : pyramidLegs) : ring ? torusSides : cylinderSides;
+            const sides=ring ? torusSides : taperedSides(id);
             const n=sides<3 ? 0 : sides, half=n ? Math.PI/n : 0, expand=n ? 1/Math.cos(half) : 1;
             const lo=b.lo.map((a,i)=>(i===wAxis ? a : Math.floor(c[i]-r[i]*expand))-(ring ? 1 : 0));
             const hi=b.hi.map((a,i)=>(i===wAxis ? a : Math.ceil(c[i]+r[i]*expand))+(ring ? 1 : 0));
@@ -8728,7 +8855,7 @@ if (cy >= 60 && cy <= 90) {
                 base:cone && b.first[wAxis]>b.last[wAxis] ? hi[wAxis] : lo[wAxis]};
             g.sign=g.base===lo[wAxis] ? 1 : -1;
             const profile=ring ? torusProfile(f,g) : taperedProfile(f,g);
-            const openWire=(ring ? torusMode : cone ? triangleMode : cylinderMode)==='wireframe' && !wireSettings[id].fill;
+            const wire=formModes[id]==='wireframe', fill=wireSettings[id].fill;
             const broadWires=wireSettings[id].width>1 || (ring ? torusDivs>1 && torusDivThick>1 :
                 cone ? triangleDivs>1 && (triangleDivThick>1 || triangleGridMode==='internal') : cylinderDivs>1 && cylinderDivThick>1);
             const clear=f.paint && clearInterior;
@@ -8745,14 +8872,19 @@ if (cy >= 60 && cy <= 90) {
                 const surface=transpose ? (i,j,w,side)=>profile.surface(j,i,w,side) : profile.surface;
                 return (function*(){
                     const limits=ring ? null : [lo[wAxis],hi[wAxis]];
-                    if (!openWire || broadWires) {
-                        yield* turnedSurfaceColumns(writer,g,wAxis,interval,surface,profile.coreAt,profile.coreRuns,limits);
-                        if (!openWire) return;
-                    } else if (clear) {
-                        const eraseOnly=slot=>slot===FORM_ERASE ? FORM_ERASE : FORM_SKIP;
-                        const eraseSkin=(i,j,w,side)=>eraseOnly(surface(i,j,w,side));
-                        const eraseRuns=profile.coreRuns?.filter(run=>run.slot===FORM_ERASE);
-                        yield* turnedSurfaceColumns(writer,g,wAxis,interval,eraseSkin,w=>eraseOnly(profile.coreAt(w)),eraseRuns,limits);
+                    if (!wire || fill || broadWires) {
+                        // Thin ribs use the same connected centerlines with either fill setting.
+                        const skin=wire && !broadWires ? (i,j,w,side)=>{
+                            const slot=surface(i,j,w,side);
+                            return slot===1 ? 0 : slot;
+                        } : surface;
+                        yield* turnedSurfaceColumns(writer,g,wAxis,interval,skin,profile.coreAt,profile.coreRuns,limits);
+                        if (!wire) return;
+                    } else if (clear && totalActiveVoxels) {
+                        // Thin ribs are connected on the destination grid below. Clear the
+                        // old body first so its face panels do not survive between the ribs.
+                        const erase=()=>FORM_ERASE;
+                        yield* rasterAxial(writer,g,{depth:profile.depth,surface:erase,coreAt:erase,coreRuns:null});
                     }
                     const inkOnly=slot=>slot===1 ? 1 : FORM_SKIP;
                     const lines={depth:profile.depth,surface:(u,v,w,side)=>inkOnly(profile.surface(u,v,w,side)),
@@ -8765,7 +8897,7 @@ if (cy >= 60 && cy <= 90) {
         function taperedProfile(f,g) {
             const {cone,n,half,cu,cv,ru,rv,lo,hi,base,wAxis,sign}=g;
             const invU=ru>0 ? 1/ru : 0, invV=rv>0 ? 1/rv : 0, height=hi[wAxis]-lo[wAxis];
-            const mode=cone ? triangleMode : cylinderMode, cap=cone ? triangleCap : cylinderCap;
+            const mode=formModes[cone ? 'triangle' : 'cylinder'], cap=cone ? triangleCap : cylinderCap;
             const wire=wireSettings[cone ? 'triangle' : 'cylinder'], width=wire.width, fill=wire.fill;
             const internal=cone && triangleGridMode==='internal', clear=f.paint && clearInterior;
             if (mode==='solid') {
@@ -8791,7 +8923,6 @@ if (cy >= 60 && cy <= 90) {
                 const u=ru*Math.cos(i*angleStep-offset), v=rv*Math.sin(i*angleStep-offset);
                 return [u,v,1/Math.max(.5,Math.hypot(u,v))];
             });
-            const avg=(ru+rv+g.rw)/3;
             function depth(u,v) {
                 const du=(u-cu)*invU, dv=(v-cv)*invV, radius=Math.sqrt(du*du+dv*dv);
                 let limit=1;
@@ -8807,28 +8938,24 @@ if (cy >= 60 && cy <= 90) {
                 return last+1;
             }
             function surface(u,v,w,side) {
-                const division=marks[w-w0]===1, onBase=w===base, onCap=onBase || w===w1;
+                const division=marks[w-w0]===1, onBase=w===base, onCap=cone ? onBase : w===w0 || w===w1;
+                // A cap can carry fill or spokes. An open end has only its rim.
+                if (mode!=='solid' && !cap && onCap && !side) return coreAt(w);
                 if (cone) {
-                    if (mode!=='solid' && !cap && onBase && !side) return coreAt(w);
                     if (division) return 1;
                     if (mode!=='wireframe') return 0;
-                    if (Math.abs(w-base)<width) return 1;
-                    const nu=(u-cu)*invU, nv=(v-cv)*invV, radial=Math.sqrt(nu*nu+nv*nv)*avg;
-                    if (radial<width) return 1;
-                    let phi=Math.atan2(nv,nu); if (phi<0) phi+=2*Math.PI;
-                    const shifted=(phi+offset)%(2*Math.PI), nearest=Math.round(shifted/angleStep)*angleStep;
-                    let diff=Math.abs(shifted-nearest); if (diff>Math.PI) diff=2*Math.PI-diff;
-                    return diff*radial<=width-.2 ? 1 : fill ? 0 : FORM_SKIP;
+                    if (side && Math.abs(w-base)<width) return 1;
+                } else {
+                    if (mode==='solid') return division && side ? 1 : 0;
+                    if (mode==='shell') return side || onCap ? (division && side ? 1 : 0) : coreAt(w);
+                    if (!side && !onCap) return coreAt(w);
+                    if (side && (onCap || division)) return 1;
                 }
-                if (mode==='solid') return division && side ? 1 : 0;
-                if (mode==='shell') return side || (cap && onCap) ? (division && side ? 1 : 0) : coreAt(w);
-                if (!side && !onCap) return coreAt(w);
-                if (side && (onCap || division) || (division && cap)) return 1;
                 const du=u-cu, dv=v-cv;
                 let phi=Math.atan2(dv*invV,du*invU); if (phi<0) phi+=2*Math.PI;
                 const ray=rays[Math.round(((phi+offset)%(2*Math.PI))/angleStep)];
                 const rib=du*ray[0]+dv*ray[1]>=0 && Math.abs(du*ray[1]-dv*ray[0])*ray[2]<=width-.2;
-                return rib ? 1 : fill && (cap || !onCap) ? 0 : FORM_SKIP;
+                return rib ? 1 : fill ? 0 : clear ? FORM_ERASE : FORM_SKIP;
             }
             return {depth,surface,coreAt,coreRuns};
         }
@@ -8988,8 +9115,8 @@ if (cy >= 60 && cy <= 90) {
             const majR = 1.0 - tubeRatio;
             const sweepRad = THREE.MathUtils.degToRad(torusSweep);
             const isOpen = torusSweep < 360;
-            const isWire = torusMode === 'wireframe';
-            const isSolid = torusMode === 'solid';
+            const isWire = formModes.torus === 'wireframe';
+            const isSolid = formModes.torus === 'solid';
 
             // Preserve the original torus shape and its half-voxel surface padding.
             const invEffTubeU = 1.0 / (ru * tubeRatio + 0.55);
@@ -9118,7 +9245,7 @@ if (cy >= 60 && cy <= 90) {
                         isRib = worldU * du + worldV * dv >= 0 &&
                             Math.abs(worldU * dv - worldV * du) * cornerRayInvLen[corner] <= wireWidth - 0.2;
                     }
-                    return isRib ? 1 : fill ? 0 : FORM_SKIP;
+                    return isRib ? 1 : fill ? 0 : clear ? FORM_ERASE : FORM_SKIP;
                 } else {
                     return isRingDiv || isTubeDiv ? 1 : 0;
                 }
@@ -9188,7 +9315,7 @@ if (cy >= 60 && cy <= 90) {
             const {faces,edges}=topology;
             const verts=topology.verts.map(v=>new THREE.Vector3(cX+v.x*rX,cY+v.y*rY,cZ+v.z*rZ));
             const fill=wireSettings.icosahedron.fill, width=wireSettings.icosahedron.width;
-            const clear=clearInterior && f.paint, mode=icosahedronMode, needBounds=mode==='solid' || clear;
+            const clear=clearInterior && f.paint, mode=formModes.icosahedron, needBounds=mode==='solid' || clear;
             return formWithCopies(f,b,writer=>rasterPlatonic(writer,b,verts,edges,faces,mode,fill,width,clear,needBounds));
         }
         function rasterPlatonic(f,b,verts,edges,faces,mode,fill,width,clear,needBounds) {
@@ -9304,8 +9431,8 @@ if (cy >= 60 && cy <= 90) {
                             const i=(x&31)|((z&31)<<5);
                             if (tile.low[i]<=tile.high[i]) { row[k]=tile.low[i]; row[k+1]=tile.high[i]; }
                         }
-                        const skin=mode!=='wireframe' || fill ? 0 : FORM_SKIP;
                         const core=mode==='solid' ? 0 : clear ? FORM_ERASE : FORM_SKIP;
+                        const skin=mode!=='wireframe' || fill ? 0 : core;
                         yield* turnedSurfaceColumns(f,b,1,interval,()=>skin,()=>core,null,null,FORM_WORK_BYTES-usedBytes);
                     }
                     if (mode==='wireframe') yield* drawEdges();
@@ -10222,6 +10349,13 @@ if (cy >= 60 && cy <= 90) {
         function onSelectStart(event) {
             if (event && ((activeTool === 'brush' && brushPressureMode) || (activeTool === 'sculpt' && sculptPressureMode))) return;
             const liveBrush=!!formJob?.brush && formJob.phase==='build' && !formJob.brushSealed;
+            // Each form job already owns its mode. A menu tap can select the next
+            // mode while the previous shape finishes, without starting a gesture.
+            if (formJob?.phase==='build' && !formJob.brush && this===xrRight && leftMenuHovered && leftMenuMesh.visible &&
+                selectFormModeAt(Math.floor(leftMenuUV.x*512),Math.floor((1-leftMenuUV.y)*512))) {
+                blockedFormPresses.add(this);
+                return;
+            }
             if ((formJob && !liveBrush) || ((isDrawing || isErasing) && studioTools.some(t=>t.id===activeTool && t.kind==='Shape'))) {
                 if (formJob || (this===xrRight ? !isDrawing : !isErasing)) blockedFormPresses.add(this);
                 return;
@@ -11102,6 +11236,7 @@ if (cy >= 60 && cy <= 90) {
                 if(needsSync(torusPreviewMesh, showM)) syncMirrorProxies(torusPreviewMesh, getMirrorProxies(torusPreviewMesh), showM);
                 if(needsSync(conePreviewMesh, showM)) syncMirrorProxies(conePreviewMesh, getMirrorProxies(conePreviewMesh), showM);
                 if(needsSync(polyPreviewMesh, showM)) syncMirrorProxies(polyPreviewMesh, getMirrorProxies(polyPreviewMesh), showM);
+                if(needsSync(formWirePreview, showM)) syncMirrorProxies(formWirePreview, getMirrorProxies(formWirePreview), showM);
                 if(needsSync(linePreviewMesh, showM)) syncMirrorProxies(linePreviewMesh, getMirrorProxies(linePreviewMesh), showM);
                 if(needsSync(lineWireframeMesh, showM)) syncMirrorProxies(lineWireframeMesh, getMirrorProxies(lineWireframeMesh), showM);
                 
@@ -11186,7 +11321,7 @@ if (cy >= 60 && cy <= 90) {
                 input.nextElementSibling.value=sphereSection[edge]+'%';
             }
             const cap=document.getElementById('sphere-cap');
-            cap.checked=sphereSection.cap;cap.disabled=sphereMode!=='shell';
+            cap.checked=sphereSection.cap;cap.disabled=formModes.quadsphere!=='shell';
         }
         for (const edge of ['from','to']) document.getElementById('sphere-'+edge).addEventListener('input',e=>{
             setSpherePercent(edge,e.currentTarget.valueAsNumber);
