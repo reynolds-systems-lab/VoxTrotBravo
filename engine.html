@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.28 preview
+    VoxTrotBravo v4.29 preview
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.28 preview</title>
+    <title>VoxTrotBravo v4.29 preview</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -61,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.28 preview</h2>
+        <h2>VoxTrotBravo v4.29 preview</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.28 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.29 preview</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -926,8 +926,10 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x111111);
 
-        const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.04, 1000);
+        const camera = new THREE.PerspectiveCamera(50, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.04, 1000);
         camera.position.set(0, 1.6, 3);
+        const desktopCamera = camera.clone();
+        const desktopVoxelBounds = new THREE.Box3();
     
 
 
@@ -2072,17 +2074,77 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let nextSurfaceView = 0;
         const surfaceEyes = [0,1].map(() => ({mv: new THREE.Matrix4(), clip: new THREE.Matrix4(), frustum: new THREE.Frustum(), focal: 0}));
         const voxelScaleMatrix = new THREE.Matrix4().makeScale(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE);
+        function measureDesktopModel() {
+            desktopVoxelBounds.makeEmpty();
+            // Large projects already have bounds for their occupied chunks.
+            // For small drawings, include the actual cells so one voxel frames tightly.
+            if (totalActiveVoxels > CHUNK_VOL) {
+                for (const region of regions.values()) {
+                    if (region.count) desktopVoxelBounds.union(region.bounds);
+                }
+                return;
+            }
+            if (!totalActiveVoxels) return;
+            const point = new THREE.Vector3();
+            for (const chunk of chunks.values()) {
+                for (const layer of chunk.layers) {
+                    if (!layer) continue;
+                    for (let i = 0; i < layer.count; i++) {
+                        const local = layer.indexToLocal[i];
+                        point.set(
+                            chunk.cx * CHUNK_SIZE + (local & 31),
+                            chunk.cy * CHUNK_SIZE + ((local >> 5) & 31),
+                            chunk.cz * CHUNK_SIZE + (local >> 10)
+                        );
+                        desktopVoxelBounds.expandByPoint(point);
+                    }
+                }
+            }
+            desktopVoxelBounds.expandByScalar(0.5);
+        }
+
+        function frameDesktopModel() {
+            const view = desktopCamera;
+            if (desktopVoxelBounds.isEmpty()) {
+                view.position.set(0, 1.6, 3);
+                view.quaternion.identity();
+                view.near = 0.04;
+                view.far = 1000;
+            } else {
+                modelGroup.updateWorldMatrix(true, false);
+                const gridToWorld = new THREE.Matrix4().multiplyMatrices(modelGroup.matrixWorld, voxelScaleMatrix);
+                const center = desktopVoxelBounds.getCenter(new THREE.Vector3()).applyMatrix4(gridToWorld);
+                const direction = new THREE.Vector3(0.28, 0.18, 1).normalize();
+                view.position.copy(direction);
+                view.lookAt(0, 0, 0);
+                const gridToView = new THREE.Matrix4().makeRotationFromQuaternion(view.quaternion.clone().invert());
+                gridToView.multiply(gridToWorld);
+                const bounds = desktopVoxelBounds.clone().applyMatrix4(gridToView);
+                const half = bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+                // Fit the nearest face of the box with a margin on both screen axes.
+                const tanY = Math.tan(THREE.MathUtils.degToRad(view.getEffectiveFOV()) * 0.5);
+                const clearance = 1.25 * Math.max(half.y / tanY, half.x / (tanY * view.aspect), half.z * 0.02, 1e-7);
+                view.position.copy(center).addScaledVector(direction, half.z + clearance);
+                view.near = clearance * 0.25;
+                view.far = Math.max(1000, (2 * half.z + clearance) * 1.25);
+            }
+            view.updateProjectionMatrix();
+            view.updateMatrixWorld();
+            nextSurfaceView = 0;
+        }
+
         function updateSurfaceDisplay(now) {
             if (!regions.size) return;
             if (now >= nextSurfaceView) {
                 nextSurfaceView = now + 140;
                 worldGroup.updateWorldMatrix(true, false);
+                const view = renderer.xr.isPresenting ? camera : desktopCamera;
                 if (renderer.xr.isPresenting) renderer.xr.updateCamera(camera);
-                else camera.updateMatrixWorld();
+                else view.updateMatrixWorld();
                 const xrEyes = renderer.xr.isPresenting ? renderer.xr.getCamera().cameras : null;
                 const eyeCount = xrEyes?.length ? Math.min(xrEyes.length, surfaceEyes.length) : 1;
                 for (let i = 0; i < eyeCount; i++) {
-                    const eye = xrEyes?.[i] || camera, e = surfaceEyes[i];
+                    const eye = xrEyes?.[i] || view, e = surfaceEyes[i];
                     e.mv.multiplyMatrices(eye.matrixWorldInverse, worldGroup.matrixWorld).multiply(voxelScaleMatrix);
                     e.clip.multiplyMatrices(eye.projectionMatrix, e.mv);
                     e.frustum.setFromProjectionMatrix(e.clip);
@@ -2101,7 +2163,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                         // The closest occupied-chunk corner along this eye's depth axis.
                         const nearZ = a[2]*(a[2]<0 ? min.x : max.x) + a[6]*(a[6]<0 ? min.y : max.y)
                             + a[10]*(a[10]<0 ? min.z : max.z) + a[14];
-                        const depth = Math.max(camera.near, -nearZ);
+                        const depth = Math.max(view.near, -nearZ);
                         pixels = Math.max(pixels, e.focal / depth);
                         r.depth = Math.min(r.depth, depth);
                     }
@@ -4807,7 +4869,7 @@ if (cy >= 60 && cy <= 90) {
                 let data;
                 if (item.handle) data = await item.handle.getFile();
                 else data = await storedVTB(item.name);
-                if (!await loadFromVTB(data)) return;
+                if (!await loadFromVTB(data, item.name)) return;
                 vrFileName = item.name.replace(/\.vtb$/i, '');
                 setVRStatus('Loaded ' + item.name);
             } catch (e) {
@@ -5408,7 +5470,7 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        async function readVTBProject(source) {
+        async function readVTBProject(source, progress) {
             // File/Blob for disk or current VR saves, ArrayBuffer for older VR saves.
             const file = source instanceof Blob ? source : new Blob([source]);
             const header = new Uint8Array(await file.slice(0, 9).arrayBuffer());
@@ -5482,6 +5544,7 @@ if (cy >= 60 && cy <= 90) {
                     voxelCount += chunkVoxels;
                     input.advance(p - input.start);
                     if ((c & 63) === 0 && performance.now() >= nextYield) {
+                        progress?.(input.position, length);
                         await yieldVTB();
                         nextYield = performance.now() + 14;
                     }
@@ -5494,16 +5557,31 @@ if (cy >= 60 && cy <= 90) {
             } finally { input.reader.releaseLock(); }
         }
 
-        async function loadFromVTB(source) {
+        async function loadFromVTB(source, name = source?.name || '.VTB') {
             if (activeVTBSave) await activeVTBSave;
             if (vtbLoading) return false;
             vtbLoading = true;
             const loadBtn = document.getElementById('load-button-overlay');
             const origText = loadBtn ? loadBtn.innerText : 'Load .VTB';
-            if (loadBtn) loadBtn.innerText = 'Loading...';
+            if (loadBtn) {
+                loadBtn.disabled = true;
+                loadBtn.innerText = 'Opening…';
+            }
+            vtbMessage('Opening ' + name + '…');
+            let nextUpdate = 0, lastPercent = -1;
+            function progress(position, length) {
+                const now = performance.now();
+                const percent = Math.floor(position / length * 100);
+                if (now < nextUpdate || percent === lastPercent) return;
+                nextUpdate = now + 160;
+                lastPercent = percent;
+                if (loadBtn) loadBtn.innerText = 'Opening ' + percent + '%';
+                vtbMessage('Opening ' + name + ' · ' + percent + '%');
+            }
 
             try {
-                const {meta, loaded, voxelCount} = await readVTBProject(source);
+                const {meta, loaded, voxelCount} = await readVTBProject(source, progress);
+                vtbMessage('Preparing the model view…');
                 if (formGesture) discardFormGesture(true);
                 closeWideBrush();
                 if (formJob) await formJob.finished;
@@ -5698,6 +5776,8 @@ if (cy >= 60 && cy <= 90) {
                 updatePolarArrays();
                 updateCursors();
                 flushDirtyChunks();
+                measureDesktopModel();
+                frameDesktopModel();
                 leftMenuNeedsUpdate = rightMenuNeedsUpdate = colorMenuNeedsUpdate = globalMenuNeedsUpdate = true;
                 lineAnchorHeld = false;
                 restoreSphereSection(meta.tl?.sphereSection);
@@ -5705,7 +5785,8 @@ if (cy >= 60 && cy <= 90) {
                 restoreToolHistory(meta.tl || {});
                 lastArcPoints.length = 0;
                 syncDesktopToolButtons();
-                sessionStatus.textContent = '';
+                updateStudioHUD();
+                vtbMessage('Opened ' + name + ' · ' + voxelCount.toLocaleString() + (voxelCount === 1 ? ' voxel' : ' voxels'));
                 return true;
             } catch (err) {
                 const message = 'Open failed: ' + err.message;
@@ -5715,22 +5796,33 @@ if (cy >= 60 && cy <= 90) {
                 return false;
             } finally {
                 vtbLoading = false;
-                if (loadBtn) loadBtn.innerText = origText;
+                if (loadBtn) {
+                    loadBtn.disabled = false;
+                    loadBtn.innerText = origText;
+                }
             }
         }
 
         async function openVTBFile(file) {
             if (!await loadFromVTB(file)) return false;
             vrFileName = file.name.replace(/\.vtb$/i, '');
+            const opened = sessionStatus.textContent;
+            const button = document.getElementById('load-button-overlay');
             vtbLoading = true;
+            if (button) button.disabled = true;
             try {
+                vtbMessage(opened + ' · Saving VR copy…');
                 const copy = await collectVTBBlob(file.stream());
                 await saveVTBToIDB(file.name, copy);
                 await refreshVRFileList();
+                vtbMessage(opened);
             } catch (err) {
-                vtbMessage('Opened ' + file.name + ' · VR copy failed');
+                vtbMessage(opened + ' · VR copy failed');
                 console.warn('VR storage after opening:', err);
-            } finally { vtbLoading = false; }
+            } finally {
+                vtbLoading = false;
+                if (button) button.disabled = false;
+            }
             return true;
         }
 
@@ -10835,6 +10927,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         renderer.xr.addEventListener('sessionstart', () => {
+            nextSurfaceView = 0;
             lastLeftBtnX = xConsumedBySheet = false;
             lastJoystickFrameTime = 0;
             lastThumbstickPressed[0] = false;
@@ -10842,6 +10935,9 @@ if (cy >= 60 && cy <= 90) {
         });
         renderer.xr.addEventListener('sessionend', () => {
             joyColorMesh.visible = false;
+            flushDirtyChunks();
+            measureDesktopModel();
+            frameDesktopModel();
             lastLeftBtnX = xConsumedBySheet = false;
             lastJoystickFrameTime = 0;
             lastThumbstickPressed[0] = false;
@@ -11249,11 +11345,17 @@ if (cy >= 60 && cy <= 90) {
                 if (formJob) formJob.nextFlush=hudTime+(formJob.brush ? 45 : 300);
             }
             updateSurfaceDisplay(performance.now());
-            renderer.render(scene, camera);
+            renderer.render(scene, renderer.xr.isPresenting ? camera : desktopCamera);
 
 
     });
-        window.addEventListener('resize',()=>{ camera.aspect=window.innerWidth/window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth,window.innerHeight); });
+        window.addEventListener('resize', () => {
+            const aspect = Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight);
+            desktopCamera.aspect = camera.aspect = aspect;
+            camera.updateProjectionMatrix();
+            frameDesktopModel();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
         
         // Add listeners for browser-based Save, Load, Export buttons and Drag & Drop
         const saveBtn = document.getElementById('save-button-overlay');
