@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.31
+    VoxTrotBravo v4.32
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.31</title>
+    <title>VoxTrotBravo v4.32</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -61,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.31</h2>
+        <h2>VoxTrotBravo v4.32</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.31</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.32</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -956,6 +956,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         const camera = new THREE.PerspectiveCamera(50, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.04, 1000);
         camera.position.set(0, 1.6, 3);
         const desktopCamera = camera.clone();
+        scene.add(camera); // Three.js updates this camera and its children from the current XR pose.
         const desktopVoxelBounds = new THREE.Box3();
     
 
@@ -4221,20 +4222,72 @@ if (cy >= 60 && cy <= 90) {
         rightMenuMesh.visible = false; rightMenuMesh.position.set(0, 0.16, -0.05); rightMenuMesh.rotation.x = -Math.PI / 4;
         xrRight.add(rightMenuMesh);
 
-        // Joystick color console: one shared texture, only refreshed while active.
-        const joyColorCanvas = document.createElement('canvas');
-        joyColorCanvas.width = 512; joyColorCanvas.height = 256;
-        const joyColorCtx = joyColorCanvas.getContext('2d');
-        const joyColorTexture = new THREE.CanvasTexture(joyColorCanvas);
-        joyColorTexture.colorSpace = THREE.SRGBColorSpace;
-        const joyColorMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(0.23, 0.115),
-            new THREE.MeshBasicMaterial({ map: joyColorTexture, transparent: true, side: THREE.DoubleSide })
-        );
-        xrRight.add(joyColorMesh);
-        joyColorMesh.visible = false;
-        joyColorMesh.position.set(0, 0.105, -0.105);
-        joyColorMesh.rotation.x = -Math.PI / 4;
+        // View-relative feedback stays the same size through world transforms and controller swaps.
+        const viewReadouts = new THREE.Group();
+        viewReadouts.position.z = -1;
+        viewReadouts.renderOrder = 1000;
+        camera.add(viewReadouts);
+
+        function createViewReadout(width, height, viewWidth) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width; canvas.height = height;
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            const mesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(viewWidth, viewWidth * height / width),
+                new THREE.MeshBasicMaterial({
+                    map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false
+                })
+            );
+            mesh.frustumCulled = false;
+            mesh.visible = false;
+            viewReadouts.add(mesh);
+            return {mesh, texture, ctx: canvas.getContext('2d')};
+        }
+        const {mesh: joyColorMesh, texture: joyColorTexture, ctx: joyColorCtx} = createViewReadout(512, 256, 0.48);
+        const {mesh: scaleMesh, texture: scaleTexture, ctx: scaleCtx} = createViewReadout(320, 80, 0.24);
+        const readoutGap = 0.02;
+        let zoomReference = 1, scaleVisibleUntil = 0, scaleTextureText = '';
+
+        // Grip zoom is uniform. Read the saved world transform, independent of selection scale.
+        function worldScaleText() {
+            const scale = worldGroup.scale.x;
+            if (!Number.isFinite(scale) || scale <= 0) return '—';
+            const value = scale < 1 ? scale.toPrecision(3) : scale < 1000 ? scale.toFixed(2) : scale.toPrecision(4);
+            return value + '×';
+        }
+
+        function updateScaleTexture() {
+            const label = worldScaleText();
+            if (label === scaleTextureText) return;
+            scaleTextureText = label;
+            const ctx = scaleCtx;
+            ctx.fillStyle = '#19251e'; ctx.fillRect(0, 0, 320, 80);
+            ctx.strokeStyle = '#ffb064'; ctx.lineWidth = 3; ctx.strokeRect(2, 2, 316, 76);
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'left'; ctx.font = 'bold 25px Consolas,monospace';
+            ctx.fillStyle = '#ffb064'; ctx.fillText('SCALE', 17, 41);
+            ctx.textAlign = 'right'; ctx.font = 'bold 40px Consolas,monospace';
+            ctx.fillStyle = '#f0e8d3'; ctx.fillText(label, 302, 41, 192);
+            scaleTexture.needsUpdate = true;
+        }
+
+        function updateViewReadouts(now) {
+            const scale = worldGroup.scale.x;
+            // Accumulate slow zooms without popping up for tiny tracking fluctuations.
+            if (isLeftGripping && isRightGripping && Math.abs(scale - zoomReference) > zoomReference * 0.004) {
+                zoomReference = scale;
+                scaleVisibleUntil = now + 900;
+            }
+            scaleMesh.visible = now < scaleVisibleUntil;
+            if (scaleMesh.visible) updateScaleTexture();
+
+            // Center the whole stack, or the single remaining panel when the other times out.
+            const both = scaleMesh.visible && joyColorMesh.visible;
+            scaleMesh.position.y = both ? (joyColorMesh.geometry.parameters.height + readoutGap) / 2 : 0;
+            joyColorMesh.position.y = both ? -(scaleMesh.geometry.parameters.height + readoutGap) / 2 : 0;
+        }
+
         let joyColorActiveTimer = 0;
         let lastJoyTextureUpdateTime = 0;
         let joyColorDirty = true;
@@ -4450,6 +4503,7 @@ if (cy >= 60 && cy <= 90) {
         xrRight.add(globalMenuMesh);
 
         // --- In-VR File Management & Virtual Prompt State ---
+        let lastMenuScale = '';
         let globalMenuMode = 'main'; // 'main', 'save', 'load'
         const globalActionTargets=[];
         function globalButton(x,y,w,h,label,active,action){
@@ -4616,8 +4670,10 @@ if (cy >= 60 && cy <= 90) {
                 globalMenuCtx.fillText(label,x,y,width);
             }
             const toolName=studioTools.find(tool=>tool.id===activeTool)?.name || activeTool;
-            readout(23,61,toolName.toUpperCase(),'left',155);
-            readout(489,61,`${totalActiveVoxels.toLocaleString()} voxels · ${chunks.size.toLocaleString()} chunks`,'right',300);
+            readout(23,55,toolName.toUpperCase(),'left',155);
+            readout(489,55,`${totalActiveVoxels.toLocaleString()} voxels · ${chunks.size.toLocaleString()} chunks`,'right',300);
+            lastMenuScale = worldScaleText();
+            readout(489,76,`SCALE ${lastMenuScale}`,'right',300);
 
             studioSection(globalMenuCtx,'Studio',94);
             globalButton(20,110,156,51,renderMode==='performance'?'DETAIL: AUTO':'DETAIL: FULL',renderMode==='performance',()=>{
@@ -11024,6 +11080,7 @@ if (cy >= 60 && cy <= 90) {
         for (const [controller, grip] of [[controller0, grip0], [controller1, grip1]]) {
             controller.addEventListener('disconnected', () => {
                 controller.userData.formDisconnected=true;
+                onSqueezeEnd.call(controller);
                 if (controller === xrLeft || controller === xrRight) finishEdgeSheet();
                 if (formGesture && (formGesture.owner===controller || formGesture.two)) discardFormGesture(true);
                 blockedFormPresses.delete(controller);
@@ -11042,7 +11099,7 @@ if (cy >= 60 && cy <= 90) {
                 controller.userData.formDisconnected=false;
                 if (data.handedness === 'right') {
                     xrRight = controller; gripRight = grip;
-                    controller.add(rightLaserLine, rightMenuMesh, globalMenuMesh, joyColorMesh, formStatusMesh);
+                    controller.add(rightLaserLine, rightMenuMesh, globalMenuMesh, formStatusMesh);
                 } else if (data.handedness === 'left') {
                     xrLeft = controller; gripLeft = grip;
                     controller.add(leftLaserLine, leftMenuMesh, colorMenuMesh);
@@ -11069,8 +11126,21 @@ if (cy >= 60 && cy <= 90) {
         controller0.addEventListener('squeezestart', onSqueezeStart); controller1.addEventListener('squeezestart', onSqueezeStart);
         controller0.addEventListener('squeezeend', onSqueezeEnd); controller1.addEventListener('squeezeend', onSqueezeEnd);
 
-        function onSqueezeStart() { if(this===xrRight){ isRightGripping=true; if(gripRight) gripRight.getWorldPosition(prevRightPos); } else if(this===xrLeft){ isLeftGripping=true; if(gripLeft) gripLeft.getWorldPosition(prevLeftPos); } if(isRightGripping&&isLeftGripping){ prevGripDist=prevRightPos.distanceTo(prevLeftPos);
-        prevMid.copy(prevRightPos).lerp(prevLeftPos,0.5); prevHandVec.subVectors(prevRightPos,prevLeftPos).normalize(); } }
+        function onSqueezeStart() {
+            if (this === xrRight) {
+                isRightGripping = true;
+                if (gripRight) gripRight.getWorldPosition(prevRightPos);
+            } else if (this === xrLeft) {
+                isLeftGripping = true;
+                if (gripLeft) gripLeft.getWorldPosition(prevLeftPos);
+            }
+            if (isRightGripping && isLeftGripping) {
+                zoomReference = worldGroup.scale.x;
+                prevGripDist = prevRightPos.distanceTo(prevLeftPos);
+                prevMid.copy(prevRightPos).lerp(prevLeftPos, 0.5);
+                prevHandVec.subVectors(prevRightPos, prevLeftPos).normalize();
+            }
+        }
         function onSqueezeEnd() { if(this===xrRight) isRightGripping=false; else if(this===xrLeft) isLeftGripping=false;
         }
 
@@ -11209,7 +11279,10 @@ if (cy >= 60 && cy <= 90) {
             lastThumbstickPressed[1] = false;
         });
         renderer.xr.addEventListener('sessionend', () => {
-            joyColorMesh.visible = false;
+            joyColorMesh.visible = scaleMesh.visible = false;
+            joyColorActiveTimer = scaleVisibleUntil = 0;
+            isRightGripping = isLeftGripping = false;
+            prevGripDist = 0;
             flushDirtyChunks();
             measureDesktopModel();
             frameDesktopModel();
@@ -11255,7 +11328,18 @@ if (cy >= 60 && cy <= 90) {
                     updateCursors();
                 }
 
-                if(Date.now()-lastMenuUpdateTime>100){ if(leftMenuMesh.visible&&leftMenuNeedsUpdate){ updateLeftMenuTexture(); leftMenuNeedsUpdate=false; } if(rightMenuMesh.visible&&rightMenuNeedsUpdate){ updateRightMenuTexture(); rightMenuNeedsUpdate=false; } if(colorMenuMesh.visible&&colorMenuNeedsUpdate){ updateColorMenuTexture(); colorMenuNeedsUpdate=false; } if(globalMenuMesh.visible&&globalMenuNeedsUpdate){ updateGlobalMenuTexture(); globalMenuNeedsUpdate=false; } lastMenuUpdateTime=Date.now(); }                if((rightMenuMesh.visible||globalMenuMesh.visible)&&xrLeft){ raycaster.set(leftPointerPos, leftDir); if(rightMenuMesh.visible){ globalMenuHovered=false; const inters=menuHitTest(rightMenuMesh); if(inters.length>0){ rightMenuHovered=true; rightMenuUV.x=inters[0].uv.x; rightMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else rightMenuHovered=false; } else if(globalMenuMesh.visible){ rightMenuHovered=false; const inters=menuHitTest(globalMenuMesh); if(inters.length>0){ globalMenuHovered=true; globalMenuUV.x=inters[0].uv.x; globalMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else globalMenuHovered=false; } leftLaserLine.visible=true; } else { rightMenuHovered=globalMenuHovered=false; if(leftLaserLine)leftLaserLine.visible=false; }
+                if (Date.now() - lastMenuUpdateTime > 100) {
+                    if (leftMenuMesh.visible && leftMenuNeedsUpdate) { updateLeftMenuTexture(); leftMenuNeedsUpdate = false; }
+                    if (rightMenuMesh.visible && rightMenuNeedsUpdate) { updateRightMenuTexture(); rightMenuNeedsUpdate = false; }
+                    if (colorMenuMesh.visible && colorMenuNeedsUpdate) { updateColorMenuTexture(); colorMenuNeedsUpdate = false; }
+                    if (globalMenuMesh.visible && (globalMenuNeedsUpdate ||
+                        (globalMenuMode === 'main' && lastMenuScale !== worldScaleText()))) {
+                        updateGlobalMenuTexture();
+                        globalMenuNeedsUpdate = false;
+                    }
+                    lastMenuUpdateTime = Date.now();
+                }
+                if((rightMenuMesh.visible||globalMenuMesh.visible)&&xrLeft){ raycaster.set(leftPointerPos, leftDir); if(rightMenuMesh.visible){ globalMenuHovered=false; const inters=menuHitTest(rightMenuMesh); if(inters.length>0){ rightMenuHovered=true; rightMenuUV.x=inters[0].uv.x; rightMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else rightMenuHovered=false; } else if(globalMenuMesh.visible){ rightMenuHovered=false; const inters=menuHitTest(globalMenuMesh); if(inters.length>0){ globalMenuHovered=true; globalMenuUV.x=inters[0].uv.x; globalMenuUV.y=inters[0].uv.y; leftLaserLine.scale.z=inters[0].distance; } else globalMenuHovered=false; } leftLaserLine.visible=true; } else { rightMenuHovered=globalMenuHovered=false; if(leftLaserLine)leftLaserLine.visible=false; }
                 if((leftMenuMesh.visible||colorMenuMesh.visible)&&xrRight){ raycaster.set(rightPointerPos, rightDir); if(leftMenuMesh.visible){ colorMenuHovered=false; const inters=menuHitTest(leftMenuMesh); if(inters.length>0){ leftMenuHovered=true; leftMenuUV.x=inters[0].uv.x; leftMenuUV.y=inters[0].uv.y; rightLaserLine.scale.z=inters[0].distance; } else leftMenuHovered=false; } else if(colorMenuMesh.visible){ leftMenuHovered=false; const inters=menuHitTest(colorMenuMesh); if(inters.length>0){ colorMenuHovered=true; colorMenuUV.x=inters[0].uv.x; colorMenuUV.y=inters[0].uv.y; rightLaserLine.scale.z=inters[0].distance; } else colorMenuHovered=false; } rightLaserLine.visible=true; } else { leftMenuHovered=colorMenuHovered=false; if(rightLaserLine)rightLaserLine.visible=false; }
                 if (leftMenuHovered && (activeSliderDrag==='sphereFrom' || activeSliderDrag==='sphereTo')) {
                     moveSphereSlider(activeSliderDrag==='sphereFrom' ? 'from' : 'to',leftMenuUV.x*512);
@@ -11291,6 +11375,7 @@ if (cy >= 60 && cy <= 90) {
                 else if(isColorPicking&&colorMenuHovered) pickColorFromCanvas(Math.max(20,Math.min(492,colorMenuUV.x*512)), isPaletteMagnified?Math.max(50,Math.min(450,(1-colorMenuUV.y)*512)):Math.max(140,Math.min(310,(1-colorMenuUV.y)*512)));
                 if(gripRight) gripRight.getWorldPosition(rightPos); if(gripLeft) gripLeft.getWorldPosition(leftPos);
                 if(isRightGripping&&isLeftGripping){ const dist=rightPos.distanceTo(leftPos); midPos.copy(rightPos).lerp(leftPos,0.5); currentHandVec.subVectors(rightPos,leftPos).normalize(); if(prevGripDist>0){ const sD=dist/prevGripDist; panDelta.copy(midPos).sub(prevMid); tempQuat.setFromUnitVectors(prevHandVec,currentHandVec); if(isVerticalLock){ tempPXZ.set(prevHandVec.x,0,prevHandVec.z).normalize(); tempCXZ.set(currentHandVec.x,0,currentHandVec.z).normalize(); if(tempPXZ.lengthSq()>0.001&&tempCXZ.lengthSq()>0.001)tempQuat.setFromUnitVectors(tempPXZ,tempCXZ); else tempQuat.identity(); } worldGroup.position.add(panDelta).sub(midPos).multiplyScalar(sD).applyQuaternion(tempQuat).add(midPos); worldGroup.scale.multiplyScalar(sD); worldGroup.quaternion.premultiply(tempQuat); } prevGripDist=dist; prevMid.copy(midPos); prevHandVec.copy(currentHandVec); prevRightPos.copy(rightPos); prevLeftPos.copy(leftPos); } else if(isRightGripping){ worldGroup.position.add(tempPos.copy(rightPos).sub(prevRightPos)); prevRightPos.copy(rightPos); } else if(isLeftGripping){ worldGroup.position.add(tempPos.copy(leftPos).sub(prevLeftPos)); prevLeftPos.copy(leftPos); } else prevGripDist=0;
+                updateViewReadouts(hudTime);
                 
                 if(xrLeft){ 
                     leftTargetLocal.copy(leftPointerPos).addScaledVector(leftDir,0.05); worldGroup.worldToLocal(leftTargetLocal); leftTargetLocal.set(Math.round(leftTargetLocal.x/VOXEL_SIZE)*VOXEL_SIZE,Math.round(leftTargetLocal.y/VOXEL_SIZE)*VOXEL_SIZE,Math.round(leftTargetLocal.z/VOXEL_SIZE)*VOXEL_SIZE); 
