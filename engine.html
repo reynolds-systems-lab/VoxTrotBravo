@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.32
+    VoxTrotBravo v4.33
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.32</title>
+    <title>VoxTrotBravo v4.33</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -61,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.32</h2>
+        <h2>VoxTrotBravo v4.33</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.32</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.33</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -623,29 +623,36 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let transformMode = 'move'; 
         let numCopies = 1; 
         let hasSelection = false;
-        const SEL_LIMIT = 500000;
-        
-        let baseSelectionCount = 0;
-        // Allocate selection records only when they are used. The previous code built
-        // 500,000 color objects for EACH selection array at startup (~1M objects).
-        const baseSelection = [];
-        function selectionRecord(records, index) {
-            let record = records[index];
-            if (record === undefined) {
-                record = { x: 0, y: 0, z: 0, color: new THREE.Color(), mat: 0 };
-                records[index] = record;
+        // The editing data and the drawing budget are independent. Each occupied
+        // cell costs 16 bytes, including the exact material and RGB from the model.
+        const SEL_LIMIT = 2_000_000, SEL_PREVIEW_LIMIT = 32768;
+        const SEL_PAGE_SHIFT = 12, SEL_PAGE = 1 << SEL_PAGE_SHIFT;
+        let baseSelection = null, selectionHidden = false;
+        const selectionRotation = new THREE.Quaternion();
+        class SelectionCells {
+            constructor() {
+                this.pages = [];
+                this.count = 0;
+                this.minX = this.minY = this.minZ = Infinity;
+                this.maxX = this.maxY = this.maxZ = -Infinity;
             }
-            return record;
+            push(x,y,z,state) {
+                if (this.count >= SEL_LIMIT)
+                    throw new RangeError('Over ' + SEL_LIMIT.toLocaleString() + ' voxels. Select less or reduce scale.');
+                const i = this.count++, p = (i & (SEL_PAGE-1))*4;
+                const page = p ? this.pages[i >> SEL_PAGE_SHIFT] :
+                    (this.pages[i >> SEL_PAGE_SHIFT] = new Int32Array(4*SEL_PAGE));
+                page[p]=x; page[p+1]=y; page[p+2]=z; page[p+3]=state;
+                if (x<this.minX) this.minX=x; if (x>this.maxX) this.maxX=x;
+                if (y<this.minY) this.minY=y; if (y>this.maxY) this.maxY=y;
+                if (z<this.minZ) this.minZ=z; if (z>this.maxZ) this.maxZ=z;
+            }
         }
-        
-        let selectedVoxelsCount = 0;
-        const selectedVoxels = [];
-        
+
         const selectionCenter = new THREE.Vector3();
         const pivotPoint = new THREE.Vector3();
         let isSettingPivot = false;
 
-        const selectionOffset = new THREE.Vector3();
         const dragStartCtrlPos = new THREE.Vector3();
         const dragStartOffset = new THREE.Vector3();
         
@@ -870,12 +877,9 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         const lastHoveredVoxel = new THREE.Vector3(Infinity, Infinity, Infinity);
 
         // --- Pre-allocated optimization objects ---
-        const rotR = new THREE.Matrix4();
-        const rotR_inv = new THREE.Matrix4();
         const selRotEuler = new THREE.Euler();
         const fillVisited = new Set();
         const fillQueue = [];
-        const origMap = new Map();
         const tempMatrix = new THREE.Matrix4();
         const tempColor = new THREE.Color();
         const tempPos = new THREE.Vector3();
@@ -940,7 +944,6 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         let extrudePreviewCache = null;
         
         const FILL_NEIGHBORS = [1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1];
-        const SEL_DIRS = [1,0,0, -1,0,0, 0,1,0, 0,-1,0, 0,0,1, 0,0,-1, 1,1,0, -1,-1,0, 1,-1,0, -1,1,0, 1,0,1, -1,0,-1, 1,0,-1, -1,0,1, 0,1,1, 0,-1,-1, 0,1,-1, 0,-1,1, 1,1,1, -1,-1,-1, 1,-1,1, -1,1,-1, 1,1,-1, -1,-1,1, 1,-1,-1, -1,1,1];
 
         // --- Scene Setup ---
         const canvas = document.createElement('canvas');
@@ -1965,7 +1968,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             const replacement = [];
             for (let m = 0; m < batches.length; m++) {
                 if (batches[m]) {
-                    const clip=softStroke?.preview && !softStroke.handoff?.has(r) && softStroke.clipped.get(r);
+                    const clip=selectionHidden ? baseSelection.masks.get(r) :
+                        softStroke?.preview && !softStroke.handoff?.has(r) && softStroke.clipped.get(r);
                     replacement.push(surfaceMesh(r,batches[m],clip ? softClipMaterial(clip,m) : surfaceMaterial[m]));
                 }
             }
@@ -2481,9 +2485,7 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
 	selectionGroup.frustumCulled = false;
 	worldGroup.add(selectionGroup);
 
-        // Selection buffers are allocated on demand. Preserve the original 500k
-        // selection ceiling, but do NOT allocate 4 x 500k matrices and 4 x 500k
-        // color buffers before there is an active selection.
+        // Only preview blocks need instance matrices. Grow each material on demand.
         const SEL_GPU_INITIAL_CAPACITY = 1024;
         const selMeshSolid = new THREE.InstancedMesh(voxelGeometry, matSolid, SEL_GPU_INITIAL_CAPACITY);
         const selMeshGlass = new THREE.InstancedMesh(voxelGeometry, matGlass, SEL_GPU_INITIAL_CAPACITY);
@@ -2520,7 +2522,8 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
             const previous = mesh.instanceMatrix.count;
             if (required <= previous) return;
             let next = previous;
-            while (next < required && next < SEL_LIMIT) next = Math.min(SEL_LIMIT,next*2);
+            if (required>SEL_PREVIEW_LIMIT) throw new RangeError('Selection preview exceeds its drawing budget.');
+            while (next < required) next = Math.min(SEL_PREVIEW_LIMIT,next*2);
             // The caller repopulates every live translation and color below.
             const matrices = new Float32Array(next*16);
             for (let i=0; i<matrices.length; i+=16) matrices[i]=matrices[i+5]=matrices[i+10]=matrices[i+15]=1;
@@ -2535,72 +2538,86 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
             }
         }
 
-function updatePreviews() {
-
-    let pIdx = 0;
-    function getPreviewGroup(tgtCX, tgtCY, tgtCZ, sx, sy, sz, step, polarAngle) {
-        if (pIdx >= previewGroups.length) {
-            const g = new THREE.Group();
-            g.matrixAutoUpdate = false;
-            g.frustumCulled = false;
-            const pivotGroup = new THREE.Group();
-            pivotGroup.matrixAutoUpdate = false;
-            pivotGroup.frustumCulled = false;
-            g.add(pivotGroup);
-                    const m1 = new THREE.InstancedMesh(voxelGeometry, matSolid, 1); m1.scale.set(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE); m1.frustumCulled = false; m1.matrixAutoUpdate = false;
-                    const m2 = new THREE.InstancedMesh(voxelGeometry, matGlass, 1); m2.scale.set(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE); m2.frustumCulled = false; m2.matrixAutoUpdate = false;
-                    const m3 = new THREE.InstancedMesh(voxelGeometry, matEmission, 1); m3.scale.set(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE); m3.frustumCulled = false; m3.matrixAutoUpdate = false;
-                    const m4 = new THREE.InstancedMesh(voxelGeometry, matMetal, 1); m4.scale.set(VOXEL_SIZE, VOXEL_SIZE, VOXEL_SIZE); m4.frustumCulled = false; m4.matrixAutoUpdate = false;
-                    const bMesh = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), selBoxMat); bMesh.matrixAutoUpdate = false; bMesh.frustumCulled = false;
-                    pivotGroup.add(m1, m2, m3, m4, bMesh);
-                    previewContainer.add(g); previewGroups.push(g);
+        // Preview meshes share their instance attributes across all copies. Store
+        // one transform per group so wrist motion never touches the voxel array.
+        function updatePreviews() {
+            if (!hasSelection) return;
+            const copyMode=transformMode==='copy', steps=copyMode ? numCopies : 1;
+            const n=activeSymmetries.length, total=n*steps;
+            const ox=Math.round(selectionGroup.position.x/VOXEL_SIZE)*VOXEL_SIZE,
+                  oy=Math.round(selectionGroup.position.y/VOXEL_SIZE)*VOXEL_SIZE,
+                  oz=Math.round(selectionGroup.position.z/VOXEL_SIZE)*VOXEL_SIZE;
+            const px=pivotPoint.x*VOXEL_SIZE, py=pivotPoint.y*VOXEL_SIZE, pz=pivotPoint.z*VOXEL_SIZE;
+            const moving=transformMode==='move' || transformMode==='free';
+            const changed=!!(ox || oy || oz || selectionRotX || selectionRotY || selectionRotZ || selectionScale!==1);
+            hideSelectionSource(moving && changed);
+            selectionGroup.visible=true;
+            selBoxMesh.visible=false;
+            const showBox=pivotIndicator.visible=(transformMode!=='draw' && transformMode!=='paint') || isSettingPivot;
+            // Large arrays get wire boxes after the shared triangle budget runs
+            // out. Only the guides are sampled. Apply still uses every operation.
+            const guides=Math.min(128,total);
+            let solidBudget=SEL_PREVIEW_LIMIT*3;
+            for (let i=0; i<guides; i++) {
+                const index=total===guides ? i : Math.round(i*(total-1)/(guides-1));
+                const step=1+Math.floor(index/n), sym=activeSymmetries[index%n];
+                let g=previewGroups[i];
+                if (!g) {
+                    g=new THREE.Group();
+                    const pivot=new THREE.Group();
+                    g.matrixAutoUpdate=pivot.matrixAutoUpdate=false;
+                    g.add(pivot);
+                    for (const mat of voxelMaterials) {
+                        const mesh=new THREE.InstancedMesh(voxelGeometry,mat,1);
+                        mesh.scale.setScalar(VOXEL_SIZE);
+                        mesh.frustumCulled=mesh.matrixAutoUpdate=false;
+                        pivot.add(mesh);
+                    }
+                    const box=new THREE.Mesh(selBoxMesh.geometry,selBoxMat);
+                    box.matrixAutoUpdate=box.frustumCulled=false;
+                    pivot.add(box);
+                    previewContainer.add(g);
+                    previewGroups.push(g);
                 }
-                const g = previewGroups[pIdx];
-                const pivotGroup = g.children[0];
-                const pCX = pivotPoint.x * VOXEL_SIZE, pCY = pivotPoint.y * VOXEL_SIZE, pCZ = pivotPoint.z * VOXEL_SIZE;
-                for (let m = 0; m < selectionMeshes.length; m++) {
-                    const source = selectionMeshes[m], copy = pivotGroup.children[m];
-                    copy.instanceMatrix = source.instanceMatrix; copy.instanceColor = source.instanceColor;
-                    copy.count = source.count; copy.visible = source.visible;
+                const pivot=g.children[0];
+                // The unchanged original is already rendered, in full detail.
+                const original=moving && !changed && index===0;
+                const filled=!original && solidBudget>=baseSelection.previewCount;
+                if (filled) solidBudget-=baseSelection.previewCount;
+                for (let m=0; m<selectionMeshes.length; m++) {
+                    const src=selectionMeshes[m], mesh=pivot.children[m];
+                    mesh.visible=filled && src.count>0;
+                    if (!mesh.visible) continue;
+                    mesh.instanceMatrix=src.instanceMatrix;
+                    mesh.instanceColor=src.instanceColor;
+                    mesh.count=src.count;
+                    // Three also uses a sphere for transparent sorting, even when
+                    // culling is off. Reuse the known bounds on every copy.
+                    mesh.boundingSphere=baseSelection.previewBounds;
+                    mesh.position.set(-px,-py,-pz);
+                    mesh.updateMatrix();
                 }
-                const showWireBox = selectedVoxelsCount > 0 && ((transformMode !== 'draw' && transformMode !== 'paint') || isSettingPivot);
-                for (let idx = 0; idx < selectionMeshes.length; idx++) { const m = pivotGroup.children[idx]; m.position.set(-pCX, -pCY, -pCZ); m.updateMatrix(); }
-                const bMesh = pivotGroup.children[selectionMeshes.length]; tempPos.set(pCX, pCY, pCZ); bMesh.position.copy(selBoxMesh.position).sub(tempPos); bMesh.scale.copy(selBoxMesh.scale); bMesh.updateMatrix();
-                bMesh.visible = showWireBox;
-                const isCopyMode = transformMode === 'copy';
-                pivotGroup.rotation.set(
-                    isCopyMode ? THREE.MathUtils.degToRad(copyStepRotX * step) : 0,
-                    isCopyMode ? THREE.MathUtils.degToRad(copyStepRotY * step) : 0,
-                    isCopyMode ? THREE.MathUtils.degToRad(copyStepRotZ * step) : 0,
-                    'XYZ'
-                );
-                const stScale = isCopyMode ? Math.pow(copyStepScale, step) : 1.0;
-                pivotGroup.scale.set(stScale, stScale, stScale);
-                pivotGroup.updateMatrix();
-		g.position.set(tgtCX, tgtCY, tgtCZ);
-		g.scale.set(sx, sy, sz);
-		g.rotation.set(0, polarAngle, 0, 'XYZ');
-		g.updateMatrix();
-		g.updateMatrixWorld(true);
-		g.visible = true;
-		pIdx++;
+                const box=pivot.children[selectionMeshes.length];
+                box.visible=showBox || !filled;
+                box.position.copy(selBoxMesh.position).sub(tempPos.set(px,py,pz));
+                box.scale.copy(selBoxMesh.scale);
+                box.updateMatrix();
+                if (copyMode) {
+                    pivot.rotation.set(THREE.MathUtils.degToRad(copyStepRotX*step),
+                        THREE.MathUtils.degToRad(copyStepRotY*step),THREE.MathUtils.degToRad(copyStepRotZ*step),'XYZ');
+                    pivot.quaternion.multiply(selectionRotation);
+                } else pivot.quaternion.copy(selectionRotation);
+                pivot.scale.setScalar(selectionScale*(copyMode ? Math.pow(copyStepScale,step) : 1));
+                pivot.updateMatrix();
+                const x=(px+ox*step)*sym.sx, y=(py+oy*step)*sym.sy, z=(pz+oz*step)*sym.sz;
+                g.position.set(x*sym.cos+z*sym.sin+(sym.tx||0)*VOXEL_SIZE, y+(sym.ty||0)*VOXEL_SIZE,
+                    -x*sym.sin+z*sym.cos+(sym.tz||0)*VOXEL_SIZE);
+                g.scale.set(sym.sx,sym.sy,sym.sz);
+                g.rotation.set(0,sym.p*2*Math.PI/polarSymmetry,0);
+                g.updateMatrix();
+                g.visible=true;
             }
-
-	    const steps = transformMode === 'copy' ? numCopies : 1, offX = Math.round(selectionGroup.position.x / VOXEL_SIZE) * VOXEL_SIZE, offY = Math.round(selectionGroup.position.y / VOXEL_SIZE) * VOXEL_SIZE, offZ = Math.round(selectionGroup.position.z / VOXEL_SIZE) * VOXEL_SIZE, pCX = pivotPoint.x * VOXEL_SIZE, pCY = pivotPoint.y * VOXEL_SIZE, pCZ = pivotPoint.z * VOXEL_SIZE;
-
-	    selectionGroup.visible = selectedVoxelsCount > 0;
-	    selBoxMesh.visible = false;
-	    pivotIndicator.visible = selectedVoxelsCount > 0 && ((transformMode !== 'draw' && transformMode !== 'paint') || isSettingPivot);
-
-	for (let step = 1; step <= steps; step++) {
-                const bx = pCX + offX * step, by = pCY + offY * step, bz = pCZ + offZ * step;
-                for (let i = 0; i < activeSymmetries.length; i++) {
-                    const sym = activeSymmetries[i]; let fx = bx * sym.sx, fy = by * sym.sy, fz = bz * sym.sz, rot = 0;
-                    if (sym.p > 0) { rot = sym.p * 2 * Math.PI / polarSymmetry; fx = (bx * sym.sx) * sym.cos + (bz * sym.sz) * sym.sin; fz = -(bx * sym.sx) * sym.sin + (bz * sym.sz) * sym.cos; }
-                    getPreviewGroup(fx + (sym.tx || 0) * VOXEL_SIZE, fy + (sym.ty || 0) * VOXEL_SIZE, fz + (sym.tz || 0) * VOXEL_SIZE, sym.sx, sym.sy, sym.sz, step, rot);
-                }
-            }
-            for (let i = pIdx; i < previewGroups.length; i++) previewGroups[i].visible = false;
+            for (let i=guides; i<previewGroups.length; i++) previewGroups[i].visible=false;
         }
 
         function createMirrorProxies(baseMesh) {
@@ -3332,7 +3349,8 @@ function updatePlanePreview(start, end, isPainting) {
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
             const activeInfo=studioTools.find(item=>item.id===activeTool);
-            studioHeader(leftMenuCtx,activeInfo?.name || activeTool,'A / TOOL OPTIONS');
+            const toolTag=activeTool==='select' && hasSelection ? baseSelection.count.toLocaleString()+' VOXELS' : 'A / TOOL OPTIONS';
+            studioHeader(leftMenuCtx,activeInfo?.name || activeTool,toolTag);
             leftMenuCtx.fillStyle=studioPalette.muted;leftMenuCtx.textAlign='center';leftMenuCtx.font='11px system-ui,sans-serif';
             if (activeTool==='softSculpt') leftMenuCtx.fillText(activeSymmetries.length>SOFT_GUIDE_LIMIT ? 'RADII IN VOXELS   /   LARGE ARRAY GUIDES SAMPLED' : 'RADII IN VOXELS',256,503);
             else if (inEdgeSheet()) leftMenuCtx.fillText(inPointSheet() ? 'AIM LEFT SPHERE   /   R: PLACE   /   X: END SHEET' : 'AIM LEFT SPHERE AT EDGE   /   HOLD R TO DRAW',256,503);
@@ -3598,6 +3616,13 @@ function updatePlanePreview(start, end, isPainting) {
                 if (!hasSelection) {
                     drawButton(leftMenuCtx, 50, 70, 200, 40, 'BOX MODE', selectMode === 'box'); drawButton(leftMenuCtx, 262, 70, 200, 40, 'CONNECTED', selectMode === 'connected');
                     drawButton(leftMenuCtx, 50, 120, 130, 40, 'ALL', selectFilter === 'all'); drawButton(leftMenuCtx, 190, 120, 130, 40, 'COLOR', selectFilter === 'color'); drawButton(leftMenuCtx, 330, 120, 132, 40, 'MATERIAL', selectFilter === 'material');
+                    studioSection(leftMenuCtx,'Selection size',205);
+                    leftMenuCtx.textAlign='center';leftMenuCtx.fillStyle=studioPalette.ink;
+                    leftMenuCtx.font='bold 19px Consolas,monospace';
+                    leftMenuCtx.fillText(SEL_LIMIT.toLocaleString()+' VOXELS MAX',256,241);
+                    leftMenuCtx.font='15px system-ui,sans-serif';leftMenuCtx.fillStyle=studioPalette.muted;
+                    leftMenuCtx.fillText('Large previews use fewer blocks.',256,278);
+                    leftMenuCtx.fillText('Apply uses the full selection.',256,301);
                 } else {
 			const btnW = 62; 
 		    drawButton(leftMenuCtx, 15, 60, btnW, 30, 'MOVE', transformMode === 'move' && !isSettingPivot); 
@@ -3624,6 +3649,11 @@ function updatePlanePreview(start, end, isPainting) {
                     } else { drawButton(leftMenuCtx,50,270,130,40,'APPLY',false);drawButton(leftMenuCtx,190,270,130,40,'CANCEL',false);drawButton(leftMenuCtx,330,270,132,40,'DELETE',false);
                         leftMenuCtx.textAlign='center';leftMenuCtx.fillStyle=studioPalette.muted;leftMenuCtx.font='15px system-ui,sans-serif';
                         drawInlineRotationSnap(leftMenuCtx,328,36);
+                        if (baseSelection.previewCount<baseSelection.count) {
+                            leftMenuCtx.textAlign='center';leftMenuCtx.font='14px system-ui,sans-serif';
+                            leftMenuCtx.fillStyle=studioPalette.cyan;
+                            leftMenuCtx.fillText('Simplified preview · Full detail on Apply',256,400);
+                        }
                     }
                 }
             }
@@ -3648,7 +3678,7 @@ function updatePlanePreview(start, end, isPainting) {
             else if(axis==='stepRotY'){copyStepRotY=THREE.MathUtils.clamp(copyStepRotY+delta,-180,180);changed=true;}
             else if(axis==='stepRotZ'){copyStepRotZ=THREE.MathUtils.clamp(copyStepRotZ+delta,-180,180);changed=true;}
             if(changed){
-                if(!axis.startsWith('step')) {ensureBaseSelectionRemoved();updateRotatedSelection();}
+                if(!axis.startsWith('step')) {updateRotatedSelection();}
                 leftMenuNeedsUpdate=true;
             }
         }
@@ -3697,14 +3727,8 @@ if (cy >= 60 && cy <= 90) {
     else if (cx >= 350 && cx <= 412) { 
         const phi = 1.618034;
         copyStepScale = (Math.abs(copyStepScale - phi) < 0.05) ? (1/phi) : phi;
-        if (baseSelectionCount > 0) {
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-            for(let i=0; i<baseSelectionCount; i++) {
-                const v = baseSelection[i];
-                if(v.x < minX) minX = v.x; if(v.x > maxX) maxX = v.x;
-                if(v.y < minY) minY = v.y; if(v.y > maxY) maxY = v.y;
-                if(v.z < minZ) minZ = v.z; if(v.z > maxZ) maxZ = v.z;
-            }
+        if (baseSelection) {
+            const {minX,maxX,minY,maxY,minZ,maxZ}=baseSelection;
             const invPhi = 1/phi;
             pivotPoint.x = Math.round(minX + (maxX - minX) * invPhi);
             pivotPoint.y = Math.round(minY + (maxY - minY) * invPhi);
@@ -3713,19 +3737,11 @@ if (cy >= 60 && cy <= 90) {
             pivotIndicator.updateMatrix();
         }
         updateRotatedSelection(); 
-        if (typeof updatePreviews === 'function') updatePreviews();
     } else if (cx >= 417 && cx <= 497) {
         isSettingPivot = !isSettingPivot;
-        // Refresh visuals to immediately show/hide the box and pivot sphere when toggling mode
-        updateSelectionVisuals();
     }
-    if (newM !== transformMode) {
-        transformMode = newM;
-        if (transformMode === 'copy' || transformMode === 'draw' || transformMode === 'paint') {
-            restoreBaseSelectionIfRemoved();
-        }
-        updateSelectionVisuals();
-    }
+    transformMode=newM;
+    updatePreviews();
 }
                 if (transformMode === 'copy') { 
                     if (cy >= 260 && cy <= 290) { if (cx >= 50 && cx <= 130) numCopies = Math.max(1, numCopies - 1); if (cx >= 382 && cx <= 462) numCopies = Math.min(20, numCopies + 1); } 
@@ -4459,6 +4475,11 @@ if (cy >= 60 && cy <= 90) {
         }
         updateRightMenuTexture();
         function activateStudioTool(toolId){
+            if (formJob?.stamp && toolId!==activeTool) {
+                closeSelectionStroke();
+                formJob.finished.then(()=>activateStudioTool(toolId));
+                return;
+            }
             if (formJob?.brush && toolId!==activeTool) {
                 closeWideBrush();
                 formJob.finished.then(()=>activateStudioTool(toolId));
@@ -4476,7 +4497,13 @@ if (cy >= 60 && cy <= 90) {
                 if (isErasing) onSelectEnd.call(xrLeft);
             }
             softGuides.visible=false;
-            if(hasSelection)applySelection();
+            if (hasSelection) {
+                applySelection();
+                if (formJob) {
+                    formJob.finished.then(()=>{ if (!hasSelection) activateStudioTool(toolId); });
+                    return;
+                }
+            }
             isPreviewingExtrude=isPreviewingBox=false;
             hideAllPreviews();bucketPreviewMesh.visible=linePreviewMesh.visible=false;
             lineAnchorHeld = false;
@@ -5023,7 +5050,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
-            closeWideBrush();
+            closeWideBrush();closeSelectionStroke();
             if (formJob) await formJob.finished;
             if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
             if (softStroke?.phase==='drag') releaseSoftPull();
@@ -5479,12 +5506,16 @@ if (cy >= 60 && cy <= 90) {
                     } catch { diskIssue = true; }
                 }
 
-                closeWideBrush();
+                closeWideBrush();closeSelectionStroke();
                 if (formJob) await formJob.finished;
                 if (relaxStroke) { endRelaxStroke(true); await relaxInput.finished; }
                 if (softStroke?.phase === 'drag') releaseSoftPull();
                 if (softStroke) await softStroke.finished;
-                if (hasSelection) applySelection();
+                if (hasSelection) {
+                    applySelection();
+                    if (formJob) await formJob.finished;
+                    if (hasSelection) { vtbMessage('Selection was not applied. Save cancelled.'); return false; }
+                }
                 flushDirtyChunks();
                 snapshot = captureVTB(vtbMetadata());
 
@@ -5710,7 +5741,7 @@ if (cy >= 60 && cy <= 90) {
                 vtbMessage('Preparing the model view…');
                 finishEdgeSheet();
                 if (formGesture) discardFormGesture(true);
-                closeWideBrush();
+                closeWideBrush();closeSelectionStroke();
                 if (formJob) await formJob.finished;
                 if (relaxStroke) {endRelaxStroke();await relaxInput.finished;}
                 if (softStroke?.phase==='drag') closeSoftPull(softStroke);
@@ -6684,202 +6715,183 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        function updateSelectionVisuals() {
-            if (selectionMeshes.some(mesh => mesh.instanceMatrix.count < selectedVoxelsCount)) {
-                const counts = [0,0,0,0];
-                for (let i=0; i<selectedVoxelsCount; i++) counts[selectedVoxels[i].mat]++;
-                for (let m=0; m<counts.length; m++) ensureSelectionVisualCapacity(m,counts[m]);
-            }
-            selMeshSolid.count = selMeshGlass.count = selMeshEmission.count = selMeshMetal.count = 0;
-            let iS = 0, iG = 0, iE = 0, iM = 0, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-            const arrS = selMeshSolid.instanceMatrix.array, colS = selMeshSolid.instanceColor.array;
-            const arrG = selMeshGlass.instanceMatrix.array, colG = selMeshGlass.instanceColor.array;
-            const arrE = selMeshEmission.instanceMatrix.array, colE = selMeshEmission.instanceColor.array;
-            const arrM = selMeshMetal.instanceMatrix.array, colM = selMeshMetal.instanceColor.array;
-            for(let i=0; i<selectedVoxelsCount; i++) {
-                const v = selectedVoxels[i];
-                const r = Math.round(v.color.r*255), g = Math.round(v.color.g*255), b = Math.round(v.color.b*255);
-                if (v.mat === 0) { arrS[iS*16+12]=v.x; arrS[iS*16+13]=v.y; arrS[iS*16+14]=v.z; colS[iS*3]=r; colS[iS*3+1]=g; colS[iS*3+2]=b; iS++; }
-                else if (v.mat === 1) { arrG[iG*16+12]=v.x; arrG[iG*16+13]=v.y; arrG[iG*16+14]=v.z; colG[iG*3]=r; colG[iG*3+1]=g; colG[iG*3+2]=b; iG++; }
-                else if (v.mat === 2) { arrE[iE*16+12]=v.x; arrE[iE*16+13]=v.y; arrE[iE*16+14]=v.z; colE[iE*3]=r; colE[iE*3+1]=g; colE[iE*3+2]=b; iE++; }
-                else if (v.mat === 3) { arrM[iM*16+12]=v.x; arrM[iM*16+13]=v.y; arrM[iM*16+14]=v.z; colM[iM*3]=r; colM[iM*3+1]=g; colM[iM*3+2]=b; iM++; }
-                minX=Math.min(minX, v.x); maxX=Math.max(maxX, v.x); minY=Math.min(minY, v.y); maxY=Math.max(maxY, v.y); minZ=Math.min(minZ, v.z); maxZ=Math.max(maxZ, v.z);
-            }
-            const setAttrRange = (attr, count) => {
-                attr.clearUpdateRanges();
-                if (count > 0) {
-                    attr.addUpdateRange(0, count);
-                    attr.needsUpdate = true;
+        // Fit occupied blocks to the actual cell bounds. Thin sheets stay thin
+        // even at the coarsest preview level. Never allocate from empty volume.
+        function* selectionBlocks(cells) {
+            if (cells.count<=SEL_PREVIEW_LIMIT) return null;
+            const dx=cells.maxX-cells.minX+1, dy=cells.maxY-cells.minY+1, dz=cells.maxZ-cells.minZ+1;
+            const data=new Int32Array(SEL_PREVIEW_LIMIT*7);
+            const rgb=new Uint32Array(SEL_PREVIEW_LIMIT*16);
+            let shift=1;
+            while (cells.count>SEL_PREVIEW_LIMIT*2**(3*shift)) shift++;
+            retry: for (;;shift++) {
+                const w=Math.ceil(dx/2**shift), h=Math.ceil(dy/2**shift), d=Math.ceil(dz/2**shift);
+                const volume=w*h*d;
+                const grid=volume<=262144 ? new Uint32Array(volume) : null;
+                const map=grid ? null : new Map();
+                let used=0;
+                rgb.fill(0);
+                for (let i=0;i<cells.count;i++) {
+                    const a=cells.pages[i>>SEL_PAGE_SHIFT], p=(i&(SEL_PAGE-1))*4;
+                    const x=a[p],y=a[p+1],z=a[p+2],state=a[p+3];
+                    const u=(x-cells.minX)>>shift,v=(y-cells.minY)>>shift,t=(z-cells.minZ)>>shift;
+                    const key=volume<=Number.MAX_SAFE_INTEGER ? u+w*(v+h*t) : u+','+v+','+t;
+                    let id=grid ? grid[key] : map.get(key);
+                    if (!id) {
+                        if (used===SEL_PREVIEW_LIMIT) { yield; continue retry; }
+                        id=++used;
+                        if (grid) grid[key]=id; else map.set(key,id);
+                        const j=(id-1)*7;
+                        data[j]=data[j+3]=x;data[j+1]=data[j+4]=y;data[j+2]=data[j+5]=z;
+                    } else {
+                        const j=(id-1)*7;
+                        if (x<data[j]) data[j]=x; if (x>data[j+3]) data[j+3]=x;
+                        if (y<data[j+1]) data[j+1]=y; if (y>data[j+4]) data[j+4]=y;
+                        if (z<data[j+2]) data[j+2]=z; if (z>data[j+5]) data[j+5]=z;
+                    }
+                    const k=(id-1)*16+((state>>>24)-1)*4;
+                    rgb[k]++;rgb[k+1]+=state&255;rgb[k+2]+=(state>>>8)&255;rgb[k+3]+=(state>>>16)&255;
+                    if ((i&2047)===2047) yield;
                 }
-            };
-
-            setAttrRange(selMeshSolid.instanceMatrix, iS * 16); setAttrRange(selMeshSolid.instanceColor, iS * 3);
-            setAttrRange(selMeshGlass.instanceMatrix, iG * 16); setAttrRange(selMeshGlass.instanceColor, iG * 3);
-            setAttrRange(selMeshEmission.instanceMatrix, iE * 16); setAttrRange(selMeshEmission.instanceColor, iE * 3);
-            setAttrRange(selMeshMetal.instanceMatrix, iM * 16); setAttrRange(selMeshMetal.instanceColor, iM * 3);
-            
-            selMeshSolid.count = iS; selMeshGlass.count = iG; selMeshEmission.count = iE; selMeshMetal.count = iM;
-            selMeshSolid.visible = iS > 0; selMeshGlass.visible = iG > 0; selMeshEmission.visible = iE > 0; selMeshMetal.visible = iM > 0;
-            
-            if (selectedVoxelsCount > 0) { 
-                selBoxMesh.position.set((minX+maxX)/2*VOXEL_SIZE, (minY+maxY)/2*VOXEL_SIZE, (minZ+maxZ)/2*VOXEL_SIZE); 
-                selBoxMesh.scale.set((maxX-minX+1.1)*VOXEL_SIZE, (maxY-minY+1.1)*VOXEL_SIZE, (maxZ-minZ+1.1)*VOXEL_SIZE); 
-                selBoxMesh.updateMatrix(); 
-                // Hide wireframe and pivot in Draw/Paint modes as the selection itself provides sufficient feedback
-                // We show them if we are currently adjusting the pivot point location via 'Set Pivot'
-                selBoxMesh.visible = (transformMode !== 'draw' && transformMode !== 'paint') || isSettingPivot;
-                pivotIndicator.visible = selBoxMesh.visible;
-                selectionGroup.visible = true; 
-            } else selectionGroup.visible = false;
-        }
-        
-        let baseSelMinX = 0, baseSelMaxX = -1, baseSelMinY = 0, baseSelMaxY = -1, baseSelMinZ = 0, baseSelMaxZ = -1;
-        let baseSelDimX = 0, baseSelDimY = 0, baseSelStrideZ = 0;
-        let baseSelGrid = null;
-
-        function updateRotatedSelection() {
-            selRotEuler.set(THREE.MathUtils.degToRad(selectionRotX), THREE.MathUtils.degToRad(selectionRotY), THREE.MathUtils.degToRad(selectionRotZ), 'XYZ');
-            rotR.makeRotationFromEuler(selRotEuler);
-            tempMatrix.makeScale(selectionScale, selectionScale, selectionScale);
-            rotR.multiply(tempMatrix);
-            rotR_inv.copy(rotR).invert();
-
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-            const px = pivotPoint.x, py = pivotPoint.y, pz = pivotPoint.z;
-            const re = rotR.elements;
-            for (let i = 0; i < baseSelectionCount; i++) {
-                const v = baseSelection[i];
-                const dx = v.x - px, dy = v.y - py, dz = v.z - pz;
-                const rx = px + dx * re[0] + dy * re[4] + dz * re[8];
-                const ry = py + dx * re[1] + dy * re[5] + dz * re[9];
-                const rz = pz + dx * re[2] + dy * re[6] + dz * re[10];
-                if (rx < minX) minX = rx; if (rx > maxX) maxX = rx;
-                if (ry < minY) minY = ry; if (ry > maxY) maxY = ry;
-                if (rz < minZ) minZ = rz; if (rz > maxZ) maxZ = rz;
+                for (let i=0;i<used;i++) {
+                    let k=i*16;
+                    for (let j=k+4;j<i*16+16;j+=4) if (rgb[j]>rgb[k]) k=j;
+                    data[i*7+6]=(((k%16)/4+1)<<24) | Math.round(rgb[k+1]/rgb[k]) |
+                        (Math.round(rgb[k+2]/rgb[k])<<8) | (Math.round(rgb[k+3]/rgb[k])<<16);
+                    if ((i&2047)===2047) yield;
+                }
+                return data.subarray(0,used*7);
             }
-            minX = Math.floor(minX) - 1; maxX = Math.ceil(maxX) + 1;
-            minY = Math.floor(minY) - 1; maxY = Math.ceil(maxY) + 1;
-            minZ = Math.floor(minZ) - 1; maxZ = Math.ceil(maxZ) + 1;
+        }
 
-            selectedVoxelsCount = 0;
-            const e = rotR_inv.elements, cx = pivotPoint.x, cy = pivotPoint.y, cz = pivotPoint.z;
-            const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10];
-            const useGrid = (baseSelGrid !== null);
-            const bMinX = baseSelMinX, bMaxX = baseSelMaxX, bMinY = baseSelMinY, bMaxY = baseSelMaxY, bMinZ = baseSelMinZ, bMaxZ = baseSelMaxZ;
-            const dimX = baseSelDimX, strideZ = baseSelStrideZ;
+        function* buildSelectionPreview(cells) {
+            const blocks=yield* selectionBlocks(cells);
+            const n=cells.previewCount=blocks ? blocks.length/7 : cells.count;
+            const counts=[0,0,0,0];
+            for (let i=0;i<n;i++) {
+                const state=blocks ? blocks[7*i+6] : cells.pages[i>>SEL_PAGE_SHIFT][(i&(SEL_PAGE-1))*4+3];
+                counts[(state>>>24)-1]++;
+                if ((i&2047)===2047) yield;
+            }
+            for (let m=0;m<4;m++) {
+                ensureSelectionVisualCapacity(m,counts[m]);
+                selectionMeshes[m].count=0;
+                yield;
+            }
+            for (let i=0;i<n;i++) {
+                const a=blocks || cells.pages[i>>SEL_PAGE_SHIFT], p=blocks ? i*7 : (i&(SEL_PAGE-1))*4;
+                const state=a[p+(blocks ? 6 : 3)], mesh=selectionMeshes[(state>>>24)-1];
+                const slot=mesh.count++, matrix=mesh.instanceMatrix.array, m=slot*16;
+                for (let axis=0;axis<3;axis++) {
+                    const lo=a[p+axis],hi=blocks ? a[p+axis+3] : lo;
+                    matrix[m+axis*5]=hi-lo+1;
+                    matrix[m+12+axis]=(lo+hi)*.5;
+                }
+                const color=mesh.instanceColor.array,c=slot*3;
+                color[c]=state; color[c+1]=state>>>8; color[c+2]=state>>>16;
+                if ((i&1023)===1023) yield;
+            }
+            for (const mesh of selectionMeshes) {
+                for (const attr of [mesh.instanceMatrix,mesh.instanceColor]) {
+                    attr.clearUpdateRanges();
+                    if (mesh.count) { attr.addUpdateRange(0,mesh.count*attr.itemSize); attr.needsUpdate=true; }
+                }
+            }
+        }
 
-            scan: for (let x = minX; x <= maxX; x++) {
-                const dx = x - cx;
-                const baseX0 = cx + dx * e0;
-                const baseY0 = cy + dx * e1;
-                const baseZ0 = cz + dx * e2;
-                for (let y = minY; y <= maxY; y++) {
-                    const dy = y - cy;
-                    const xyX = baseX0 + dy * e4;
-                    const xyY = baseY0 + dy * e5;
-                    const xyZ = baseZ0 + dy * e6;
-                    for (let z = minZ; z <= maxZ; z++) {
-                        const dz = z - cz;
-                        const sx = Math.round(xyX + dz * e8);
-                        if (sx < bMinX || sx > bMaxX) continue;
-                        const sy = Math.round(xyY + dz * e9);
-                        if (sy < bMinY || sy > bMaxY) continue;
-                        const sz = Math.round(xyZ + dz * e10);
-                        if (sz < bMinZ || sz > bMaxZ) continue;
-
-                        let ov = null;
-                        if (useGrid) {
-                            const bIdx = baseSelGrid[(sx - bMinX) + (sy - bMinY) * dimX + (sz - bMinZ) * strideZ];
-                            if (bIdx !== -1) ov = baseSelection[bIdx];
-                        } else {
-                            ov = origMap.get((sx + 32768) + (sy + 32768) * 65536 + (sz + 32768) * 4294967296);
-                        }
-
-                        if (ov) {
-                            const v = selectionRecord(selectedVoxels, selectedVoxelsCount++);
-                            v.x = x; v.y = y; v.z = z;
-                            v.color.copy(ov.color);
-                            v.mat = ov.mat;
-                            if (selectedVoxelsCount === SEL_LIMIT) break scan;
-                        }
+        // Mask the original surfaces only while a Move/Free preview is displaced.
+        // Cancel never has to rewrite voxels. Reuse the sculpt renderer's bit-mask
+        // shader, including when the worker replaces a mesh in the middle of a drag.
+        function* selectionMasks(cells) {
+            const masks=new Map();
+            let last=null,clip=null;
+            for (let i=0;i<cells.count;i++) {
+                const a=cells.pages[i>>SEL_PAGE_SHIFT], p=(i&(SEL_PAGE-1))*4;
+                const x=a[p],y=a[p+1],z=a[p+2];
+                if (!last || ((x-last.x)|(y-last.y)|(z-last.z))>>>7) {
+                    last=getChunkFast(x>>5,y>>5,z>>5).region;
+                    clip=masks.get(last);
+                    if (!clip) {
+                        // Very widely scattered drawings can span thousands of
+                        // regions. Leave the source visible if masking is expensive.
+                        if (masks.size>=256) return null;
+                        clip={min:new THREE.Vector3(127,127,127),max:new THREE.Vector3(),materials:[]};
+                        masks.set(last,clip);
                     }
                 }
+                const {min,max}=clip;
+                min.x=Math.min(min.x,x&127);max.x=Math.max(max.x,x&127);
+                min.y=Math.min(min.y,y&127);max.y=Math.max(max.y,y&127);
+                min.z=Math.min(min.z,z&127);max.z=Math.max(max.z,z&127);
+                if ((i&2047)===2047) yield;
             }
-            updateSelectionVisuals();
+            let bytes=0;
+            for (const item of masks.values()) {
+                const {min,max}=item, rows=((max.x-min.x)>>3)+1,h=max.y-min.y+1,d=max.z-min.z+1;
+                if ((bytes+=rows*h*d)>24*1024*1024) return null;
+                item.rows=rows;item.h=h;item.bits=new Uint8Array(rows*h*d);
+                const tex=new THREE.Data3DTexture(item.bits,rows,h,d);
+                tex.format=THREE.RedIntegerFormat;tex.type=THREE.UnsignedByteType;
+                tex.minFilter=tex.magFilter=THREE.NearestFilter;tex.unpackAlignment=1;tex.needsUpdate=true;
+                item.texture=tex;
+                yield;
+            }
+            for (let i=0;i<cells.count;i++) {
+                const a=cells.pages[i>>SEL_PAGE_SHIFT], p=(i&(SEL_PAGE-1))*4;
+                const x=a[p],y=a[p+1],z=a[p+2];
+                if (((x-last.x)|(y-last.y)|(z-last.z))>>>7) {
+                    last=getChunkFast(x>>5,y>>5,z>>5).region;
+                    clip=masks.get(last);
+                }
+                const u=(x&127)-clip.min.x, v=(y&127)-clip.min.y, w=(z&127)-clip.min.z;
+                clip.bits[(u>>3)+clip.rows*(v+w*clip.h)]|=1<<(u&7);
+                if ((i&2047)===2047) yield;
+            }
+            return masks;
         }
 
-        let baseSelectionRemoved = false;
-
-        function ensureBaseSelectionRemoved() {
-            if (!baseSelectionRemoved && (transformMode === 'move' || transformMode === 'free')) {
-                const savedStroke = currentStrokeChanges;
-                currentStrokeChanges = null;
-                for (let i = 0; i < baseSelectionCount; i++) {
-                    const v = baseSelection[i];
-                    setVoxelCore(v.x, v.y, v.z, false, null);
-                }
-                currentStrokeChanges = savedStroke;
-                baseSelectionRemoved = true;
+        function hideSelectionSource(hide) {
+            if (selectionHidden===hide || !baseSelection?.masks) return;
+            selectionHidden=hide;
+            for (const [region,clip] of baseSelection.masks) for (const mesh of region.meshes) {
+                const m=(hide ? surfaceMaterial : clip.materials).indexOf(mesh.material);
+                if (m>=0) mesh.material=hide ? softClipMaterial(clip,m) : surfaceMaterial[m];
             }
         }
 
-        function restoreBaseSelectionIfRemoved() {
-            if (baseSelectionRemoved) {
-                const savedStroke = currentStrokeChanges;
-                currentStrokeChanges = null;
-                for (let i = 0; i < baseSelectionCount; i++) {
-                    const v = baseSelection[i];
-                    setVoxelCore(v.x, v.y, v.z, true, v.color, v.mat);
-                }
-                currentStrokeChanges = savedStroke;
-                baseSelectionRemoved = false;
-            }
+        function updateRotatedSelection() {
+            selRotEuler.set(THREE.MathUtils.degToRad(selectionRotX),THREE.MathUtils.degToRad(selectionRotY),
+                THREE.MathUtils.degToRad(selectionRotZ),'XYZ');
+            selectionRotation.setFromEuler(selRotEuler);
         }
 
-        function finalizeSelection() {
-            transformMode = 'move'; numCopies = 1; selectionRotX = selectionRotY = selectionRotZ = 0; selectionScale = 1.0;
-            copyStepRotX = copyStepRotY = copyStepRotZ = 0; copyStepScale = 1.0;
-            isSettingPivot = false;
-            baseSelectionRemoved = false;
-
-            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
-            for (let i = 0; i < baseSelectionCount; i++) {
-                const v = baseSelection[i];
-                if (v.x < minX) minX = v.x; if (v.x > maxX) maxX = v.x;
-                if (v.y < minY) minY = v.y; if (v.y > maxY) maxY = v.y;
-                if (v.z < minZ) minZ = v.z; if (v.z > maxZ) maxZ = v.z;
-            }
-
-            baseSelMinX = minX; baseSelMaxX = maxX;
-            baseSelMinY = minY; baseSelMaxY = maxY;
-            baseSelMinZ = minZ; baseSelMaxZ = maxZ;
-            baseSelDimX = maxX - minX + 1;
-            baseSelDimY = maxY - minY + 1;
-            const dimZ = maxZ - minZ + 1;
-            baseSelStrideZ = baseSelDimX * baseSelDimY;
-            const totalVol = baseSelStrideZ * dimZ;
-
-            origMap.clear();
-            if (totalVol > 0 && totalVol <= 8388608) {
-                if (!baseSelGrid || baseSelGrid.length < totalVol) {
-                    baseSelGrid = new Int32Array(totalVol);
-                }
-                baseSelGrid.fill(-1, 0, totalVol);
-                for (let i = 0; i < baseSelectionCount; i++) {
-                    const v = baseSelection[i];
-                    baseSelGrid[(v.x - minX) + (v.y - minY) * baseSelDimX + (v.z - minZ) * baseSelStrideZ] = i;
-                }
-            } else {
-                baseSelGrid = null;
-                for (let i = 0; i < baseSelectionCount; i++) {
-                    const v = baseSelection[i];
-                    origMap.set((v.x + 32768) + (v.y + 32768) * 65536 + (v.z + 32768) * 4294967296, v);
-                }
-            }
-
-            hasSelection = true; selectionGroup.position.set(0,0,0); selectionGroup.quaternion.identity(); selectionCenter.set((minX+maxX)/2, (minY+maxY)/2, (minZ+maxZ)/2);
-            pivotPoint.copy(selectionCenter); pivotIndicator.position.set(pivotPoint.x*VOXEL_SIZE, pivotPoint.y*VOXEL_SIZE, pivotPoint.z*VOXEL_SIZE); pivotIndicator.updateMatrix(); pivotIndicator.visible = true;
-            selectedVoxelsCount = baseSelectionCount; for(let i=0; i<baseSelectionCount; i++) { const s=selectionRecord(selectedVoxels, i), b=baseSelection[i]; s.x=b.x; s.y=b.y; s.z=b.z; s.color.copy(b.color); s.mat=b.mat; } updateSelectionVisuals(); leftMenuNeedsUpdate = true;
+        function* finalizeSelection(job,cells) {
+            if (!cells.count) return;
+            job.action='Preparing preview';job.progress=cells.count;
+            yield* buildSelectionPreview(cells);
+            cells.masks=yield* selectionMasks(cells);
+            transformMode='move'; numCopies=1;
+            selectionRotX=selectionRotY=selectionRotZ=copyStepRotX=copyStepRotY=copyStepRotZ=0;
+            selectionScale=copyStepScale=1;
+            isSettingPivot=false;
+            selectionRotation.identity();
+            baseSelection=cells;
+            hasSelection=true;
+            selectionGroup.position.set(0,0,0);
+            selectionGroup.quaternion.identity();
+            const {minX,minY,minZ,maxX,maxY,maxZ}=cells;
+            selectionCenter.set((minX+maxX)/2,(minY+maxY)/2,(minZ+maxZ)/2);
+            cells.previewBounds=new THREE.Sphere(selectionCenter.clone(),
+                .5*Math.hypot(maxX-minX+1,maxY-minY+1,maxZ-minZ+1));
+            pivotPoint.copy(selectionCenter);
+            pivotIndicator.position.copy(pivotPoint).multiplyScalar(VOXEL_SIZE);
+            pivotIndicator.updateMatrix();
+            selBoxMesh.position.copy(pivotIndicator.position);
+            selBoxMesh.scale.set(maxX-minX+1.1,maxY-minY+1.1,maxZ-minZ+1.1).multiplyScalar(VOXEL_SIZE);
+            selBoxMesh.updateMatrix();
+            updatePreviews();
+            leftMenuNeedsUpdate=true;
+            if (!cells.masks) job.result='Wide selection. The source stays visible until Apply.';
         }
 
         function countBits(word) {
@@ -6935,36 +6947,39 @@ if (cy >= 60 && cy <= 90) {
                 Math.abs(((state >>> 8) & 255) - ((target >>> 8) & 255)) <= 12 &&
                 Math.abs(((state >>> 16) & 255) - ((target >>> 16) & 255)) <= 12;
         }
-        function appendBaseVoxel(x, y, z, state) {
-            const v = selectionRecord(baseSelection, baseSelectionCount++);
-            v.x = x; v.y = y; v.z = z; v.mat = (state >>> 24) - 1;
-            v.color.setRGB((state & 255)/255, ((state >>> 8) & 255)/255, ((state >>> 16) & 255)/255);
-        }
-        function boxChunks(x0, y0, z0, x1, y1, z1) {
+        function* boxChunks(x0, y0, z0, x1, y1, z1) {
             const hits = [];
+            let work=0;
             if ((x1-x0+1) * (y1-y0+1) * (z1-z0+1) <= chunks.size) {
                 for (let x=x0; x<=x1; x++) for (let y=y0; y<=y1; y++) for (let z=z0; z<=z1; z++) {
                     const chunk = getChunkFast(x,y,z);
                     if (chunk) hits.push(chunk);
+                    if ((++work&1023)===0) yield;
                 }
             } else {
                 for (const c of chunks.values()) {
                     if (c.cx>=x0 && c.cx<=x1 && c.cy>=y0 && c.cy<=y1 && c.cz>=z0 && c.cz<=z1) hits.push(c);
+                    if ((++work&1023)===0) yield;
                 }
                 hits.sort((a,b) => a.cx-b.cx || a.cy-b.cy || a.cz-b.cz);
             }
             return hits;
         }
-        function executeSelectBox(start, end) {
+        function executeSelectBox(start,end) {
+            const a=start.clone(), b=end.clone();
+            startSelectionJob('Selecting',job=>selectBoxSteps(job,a,b));
+        }
+        function* selectBoxSteps(job,start,end) {
+            const cells=new SelectionCells();
+            let work=0;
             const sx = Math.round(start.x/VOXEL_SIZE), sy = Math.round(start.y/VOXEL_SIZE), sz = Math.round(start.z/VOXEL_SIZE);
             const ex = Math.round(end.x/VOXEL_SIZE), ey = Math.round(end.y/VOXEL_SIZE), ez = Math.round(end.z/VOXEL_SIZE);
             const x0 = Math.min(sx,ex), x1 = Math.max(sx,ex), y0 = Math.min(sy,ey), y1 = Math.max(sy,ey);
             const z0 = Math.min(sz,ez), z1 = Math.max(sz,ez);
             let target = voxelStateAt(sx,sy,sz);
-            baseSelectionCount = 0;
             function consider(x,y,z,state) {
                 if (!target) target = state;
-                if (selectionMatches(state,target)) appendBaseVoxel(x,y,z,state);
+                if (selectionMatches(state,target)) cells.push(x,y,z,state);
             }
             if ((x1-x0+1)*(y1-y0+1)*(z1-z0+1) <= 512) {
                 for (let x=x0; x<=x1; x++) for (let y=y0; y<=y1; y++) for (let z=z0; z<=z1; z++) {
@@ -6972,11 +6987,11 @@ if (cy >= 60 && cy <= 90) {
                     if (state) consider(x,y,z,state);
                 }
             } else {
-                const hits = boxChunks(x0>>5,y0>>5,z0>>5,x1>>5,y1>>5,z1>>5);
+                const hits = yield* boxChunks(x0>>5,y0>>5,z0>>5,x1>>5,y1>>5,z1>>5);
                 let i = 0;
                 // Stream one chunk-X slab. Global X/Y/Z order matters for an empty
-                // start corner, overlapping copies, and the 500k selection limit.
-                slabs: while (i < hits.length) {
+                // start corner and for overlapping copies.
+                while (i < hits.length) {
                     const cx = hits[i].cx, groups = [];
                     while (i < hits.length && hits[i].cx === cx) {
                         const cy = hits[i].cy, pages = [];
@@ -6988,9 +7003,10 @@ if (cy >= 60 && cy <= 90) {
                             const lower = (-1 << lo) >>> 0;
                             let count = 0;
                             for (const layer of chunk.layers) if (layer) count += layer.count;
-                            if (!count) continue;
+                            if (!count) { if ((++work&1023)===0) yield; continue; }
                             // A thin slice through a dense chunk costs less to probe directly.
                             const data = width*height*(hi-lo+1) < count/2 ? null : indexSelectionChunk(chunk);
+                            if (count>4096 || (work+=count)>=4096) {work=0;yield;}
                             pages.push({data,chunk,lo,hi,zBase,below:~lower,
                                 range:lower & (0xffffffff >>> (31-hi))});
                         }
@@ -7001,11 +7017,11 @@ if (cy >= 60 && cy <= 90) {
                         for (let y=group.yMin; y<=group.yMax; y++) {
                             const col = (x & 31) | ((y & 31) << 5);
                             for (const page of group.pages) {
+                                if ((work+=32)>=4096) { job.progress=cells.count;work=0;yield; }
                                 if (!page.data) {
                                     for (let z=page.lo; z<=page.hi; z++) {
                                         const state = stateInChunk(page.chunk,col | (z << 10));
                                         if (state) consider(x,y,page.zBase+z,state);
-                                        if (baseSelectionCount === SEL_LIMIT) break slabs;
                                     }
                                     continue;
                                 }
@@ -7016,7 +7032,6 @@ if (cy >= 60 && cy <= 90) {
                                 while (bits) {
                                     const bit = bits & -bits;
                                     consider(x,y,page.zBase + 31 - Math.clz32(bit),states[pos++]);
-                                    if (baseSelectionCount === SEL_LIMIT) break slabs;
                                     bits ^= bit;
                                 }
                             }
@@ -7024,163 +7039,276 @@ if (cy >= 60 && cy <= 90) {
                     }
                 }
             }
-            if (baseSelectionCount) finalizeSelection();
+            yield* finalizeSelection(job,cells);
         }
 
         function executeSelectConnected(pos) {
-            const x0 = Math.round(pos.x/VOXEL_SIZE), y0 = Math.round(pos.y/VOXEL_SIZE), z0 = Math.round(pos.z/VOXEL_SIZE);
-            const target = voxelStateAt(x0,y0,z0);
+            const seed=pos.clone();
+            startSelectionJob('Connecting',job=>selectConnectedSteps(job,seed));
+        }
+        // Flood continuous Z runs. A run touches the eight adjacent XY columns
+        // from one cell below its start to one above its end (26 neighbours).
+        // Keep the occupied-cell queue itself as the work list, including across
+        // chunk boundaries. Sparse chunks need only their nonempty columns.
+        function* selectConnectedSteps(job,pos) {
+            const x0=Math.round(pos.x/VOXEL_SIZE), y0=Math.round(pos.y/VOXEL_SIZE), z0=Math.round(pos.z/VOXEL_SIZE);
+            const target=voxelStateAt(x0,y0,z0);
             if (!target) return;
-            const pages = new Map();
-            function pageAt(x,y,z) {
-                const chunk = getChunkFast(x>>5,y>>5,z>>5);
-                if (!chunk) return null;
-                let page = pages.get(chunk);
-                if (!page) {
-                    page = indexSelectionChunk(chunk);
-                    page.remaining = page.columns.slice();
-                    pages.set(chunk,page);
+            const cells=new SelectionCells(), pages=new Map();
+            let work=0;
+            function prepare(chunk) {
+                let count=0;
+                for (const layer of chunk.layers) if (layer) count+=layer.count;
+                if (!count) return null;
+                work+=count+128;
+                if (count<128) {
+                    const sparse=new Map();
+                    for (const layer of chunk.layers) if (layer) for (let i=0;i<layer.count;i++) {
+                        const p=layer.indexToLocal[i],col=p&1023;
+                        if (selectFilter!=='all' && !selectionMatches(stateInChunk(chunk,p),target)) continue;
+                        sparse.set(col,(sparse.get(col)||0)|(1<<(p>>10)));
+                    }
+                    return sparse.size ? {sparse} : null;
+                }
+                const page=indexSelectionChunk(chunk);
+                page.remaining=page.columns.slice();
+                if (selectFilter!=='all') {
+                    for (let c=0;c<1024;c++) {
+                        let j=page.starts[c], bits=page.columns[c];
+                        while (bits) {
+                            const bit=bits&-bits;
+                            if (!selectionMatches(page.states[j++],target)) page.remaining[c]&=~bit;
+                            bits^=bit;
+                        }
+                    }
                 }
                 return page;
             }
-            const first = pageAt(x0,y0,z0);
-            first.remaining[(x0 & 31) | ((y0 & 31) << 5)] &= ~(1 << (z0 & 31));
-            baseSelectionCount = 0;
-            appendBaseVoxel(x0,y0,z0,target);
-            // Discovery order is FIFO order. The output records double as the queue.
-            search: for (let i=0; i<baseSelectionCount; i++) {
-                const cell = baseSelection[i], x = cell.x, y = cell.y, z = cell.z;
-                const home = pageAt(x,y,z), lx = x & 31, ly = y & 31, lz = z & 31;
-                for (let d=0; d<SEL_DIRS.length; d+=3) {
-                    const dx=SEL_DIRS[d], dy=SEL_DIRS[d+1], dz=SEL_DIRS[d+2];
-                    const nx=lx+dx, ny=ly+dy, nz=lz+dz;
-                    const page = ((nx | ny | nz) & ~31) === 0 ? home : pageAt(x+dx,y+dy,z+dz);
-                    if (!page) continue;
-                    const col = (nx & 31) | ((ny & 31) << 5), bit = 1 << (nz & 31);
-                    if (!(page.remaining[col] & bit)) continue;
-                    page.remaining[col] &= ~bit;
-                    const state = page.states[page.starts[col] + countBits(page.columns[col] & (bit-1))];
-                    if (!selectionMatches(state,target)) continue;
-                    appendBaseVoxel(x+dx,y+dy,z+dz,state);
-                    if (baseSelectionCount === SEL_LIMIT) break search;
+            function claim(x,y,cz,range) {
+                const chunk=getChunkFast(x>>5,y>>5,cz);
+                if (!chunk) return;
+                let page=pages.get(chunk);
+                if (page===undefined) { page=prepare(chunk);pages.set(chunk,page); }
+                if (!page) return;
+                const c=(x&31)|((y&31)<<5);
+                const word=page.sparse ? page.sparse.get(c)||0 : page.remaining[c];
+                const hit=word&range;
+                if (!hit) return;
+                // Extend just the ends to the nearest empty bits. Every occupied
+                // bit inside the requested interval already touches the parent.
+                const below=~word&((hit&-hit)-1);
+                const above=~word&(-1<<(31-Math.clz32(hit)));
+                let bits=word&(-1<<(32-Math.clz32(below)))&((above&-above)-1);
+                if (page.sparse) page.sparse.set(c,word^bits); else page.remaining[c]=word^bits;
+                while (bits) {
+                    const bit=bits&-bits, z=31-Math.clz32(bit);
+                    const state=page.sparse ? stateInChunk(chunk,c|(z<<10)) :
+                        page.states[page.starts[c]+countBits(page.columns[c]&(bit-1))];
+                    cells.push(x,y,cz*32+z,state);
+                    bits^=bit;
                 }
             }
-            finalizeSelection();
+            claim(x0,y0,z0>>5,1<<(z0&31));
+            for (let i=0;i<cells.count;) {
+                const a=cells.pages[i>>SEL_PAGE_SHIFT],p=(i&(SEL_PAGE-1))*4;
+                const x=a[p],y=a[p+1],lo=a[p+2],cz=lo>>5;
+                let hi=lo;
+                i++;
+                while ((hi&31)!==31 && i<cells.count) {
+                    const b=cells.pages[i>>SEL_PAGE_SHIFT],q=(i&(SEL_PAGE-1))*4;
+                    if (b[q]!==x || b[q+1]!==y || b[q+2]!==hi+1) break;
+                    hi++;i++;
+                }
+                const range=(-1<<Math.max(0,(lo&31)-1))&(-1>>>Math.max(0,30-(hi&31)));
+                const down=(lo&31)===0,up=(hi&31)===31;
+                for (let nx=x-1;nx<=x+1;nx++) for (let ny=y-1;ny<=y+1;ny++) {
+                    if (nx!==x || ny!==y) claim(nx,ny,cz,range);
+                    if (down) claim(nx,ny,cz-1,0x80000000);
+                    if (up) claim(nx,ny,cz+1,1);
+                    if ((work+=8)>=2048) {work=0;job.progress=cells.count;yield;}
+                }
+            }
+            pages.clear();
+            yield* finalizeSelection(job,cells);
         }
 
+        // Selection operations use the same frame budget, progress display,
+        // cancellation and compressed undo journal as large forms.
+        function startSelectionJob(action,steps,stroke=null) {
+            if (formJob) return;
+            const job=newFormJob('selection','build',new FormHistory());
+            job.selection=true; job.action=action; job.progress=0; job.stamp=stroke;
+            job.iterator=steps(job);
+            if (!stroke) {
+                isDrawing=isErasing=lockCtx.active=false;
+                activeSliderDrag=null;
+                menuClickActive=leftUtilityPress=false;
+            }
+            if (currentStrokeChanges && !currentStrokeChanges.count) {
+                spareStrokeBuffer=currentStrokeChanges;
+                currentStrokeChanges=currentStrokeVoxelTracker=null;
+            }
+        }
+
+        function selectionPose() {
+            return {rx:selectionRotX,ry:selectionRotY,rz:selectionRotZ,scale:selectionScale,
+                px:pivotPoint.x,py:pivotPoint.y,pz:pivotPoint.z};
+        }
+        function selectionMatrix(x,y,z,scale) {
+            const euler=new THREE.Euler(THREE.MathUtils.degToRad(x),THREE.MathUtils.degToRad(y),THREE.MathUtils.degToRad(z),'XYZ');
+            return new THREE.Matrix4().makeRotationFromEuler(euler).scale(new THREE.Vector3(scale,scale,scale));
+        }
+
+        // Rasterize only the footprint of each occupied source cell. Testing
+        // each destination against the inverse transform gives it a unique
+        // owner, even at shared edges. Empty space between islands costs nothing.
+        function* transformedSelection(job,source,pose) {
+            const {rx,ry,rz,scale,px,py,pz}=pose;
+            if (!rx && !ry && !rz && scale===1) return source;
+            const matrix=selectionMatrix(rx,ry,rz,scale);
+            const r=matrix.elements,e=matrix.clone().invert().elements;
+            const hx=.5*(Math.abs(r[0])+Math.abs(r[4])+Math.abs(r[8]))+1e-8;
+            const hy=.5*(Math.abs(r[1])+Math.abs(r[5])+Math.abs(r[9]))+1e-8;
+            const hz=.5*(Math.abs(r[2])+Math.abs(r[6])+Math.abs(r[10]))+1e-8;
+            const out=new SelectionCells();
+            let work=0;
+            job.action='Transforming';job.progress=0;
+            for (let i=0;i<source.count;i++) {
+                const a=source.pages[i>>SEL_PAGE_SHIFT],p=(i&(SEL_PAGE-1))*4;
+                const u=a[p],v=a[p+1],w=a[p+2],dx=u-px,dy=v-py,dz=w-pz;
+                const cx=px+dx*r[0]+dy*r[4]+dz*r[8];
+                const cy=py+dx*r[1]+dy*r[5]+dz*r[9];
+                const cz=pz+dx*r[2]+dy*r[6]+dz*r[10];
+                const x0=Math.ceil(cx-hx),x1=Math.floor(cx+hx),y0=Math.ceil(cy-hy),y1=Math.floor(cy+hy);
+                const z0=Math.ceil(cz-hz),z1=Math.floor(cz+hz);
+                for (let x=x0;x<=x1;x++) for (let y=y0;y<=y1;y++) {
+                    const sx=px+(x-px)*e[0]+(y-py)*e[4],sy=py+(x-px)*e[1]+(y-py)*e[5],
+                          sz=pz+(x-px)*e[2]+(y-py)*e[6];
+                    for (let z=z0;z<=z1;z++) {
+                        const h=z-pz;
+                        if (formRound(sx+h*e[8])===u && formRound(sy+h*e[9])===v && formRound(sz+h*e[10])===w)
+                            out.push(x,y,z,a[p+3]);
+                    }
+                }
+                work+=1+(x1-x0+1)*(y1-y0+1)*(z1-z0+1);
+                if (work>=2048) {work=0;job.progress=out.count;yield;}
+            }
+            if (!out.count) throw new RangeError('No voxels at this scale. Increase the scale.');
+            return out;
+        }
+
+        function* eraseSelectionCells(job,source) {
+            job.action='Removing source';job.progress=0;
+            for (let i=0;i<source.count;i++) {
+                const a=source.pages[i>>SEL_PAGE_SHIFT],p=(i&(SEL_PAGE-1))*4;
+                writeVoxelState(a[p],a[p+1],a[p+2],0);
+                if ((i&255)===255) {job.progress=i+1;yield;}
+            }
+        }
+        function paintSelectionCell(x,y,z,state) {
+            const chunk=getChunkFast(x>>5,y>>5,z>>5);
+            if (!chunk) return;
+            const local=(x&31)|((y&31)<<5)|((z&31)<<10), entry=chunk.findVoxel(local);
+            if (entry>=0) applyVoxelState(chunk,local,entry,x,y,z,state);
+        }
+        function* placeSelectionCells(job,cells,pose,step) {
+            const {px,py,pz,syms,origin,mode}=pose;
+            const ox=pose.ox*step-origin.x,oy=pose.oy*step-origin.y,oz=pose.oz*step-origin.z;
+            const copy=mode==='copy' && (pose.sx || pose.sy || pose.sz || pose.stepScale!==1);
+            const r=copy && selectionMatrix(pose.sx*step,pose.sy*step,pose.sz*step,Math.pow(pose.stepScale,step)).elements;
+            const write=mode==='paint' ? paintSelectionCell : checkedFormWrite;
+            const first=syms[0], direct=syms.length===1 && !first.p && !first.tx && !first.ty && !first.tz &&
+                first.sx===1 && first.sy===1 && first.sz===1 && !first.lockedStartG;
+            job.action=mode==='paint' ? 'Painting' : mode==='copy' ? 'Copy '+step+'/'+pose.steps : 'Placing';
+            job.progress=0;
+            let work=0;
+            for (let i=0;i<cells.count;i++) {
+                const a=cells.pages[i>>SEL_PAGE_SHIFT],p=(i&(SEL_PAGE-1))*4;
+                let x=a[p]+ox,y=a[p+1]+oy,z=a[p+2]+oz;
+                if (r) {
+                    const dx=a[p]-px,dy=a[p+1]-py,dz=a[p+2]-pz;
+                    x=Math.round(px+(dx*r[0]+dy*r[4]+dz*r[8])+ox);
+                    y=Math.round(py+(dx*r[1]+dy*r[5]+dz*r[9])+oy);
+                    z=Math.round(pz+(dx*r[2]+dy*r[6]+dz*r[10])+oz);
+                }
+                if (direct) {
+                    write(x,y,z,a[p+3]);
+                    if ((i&255)===255) {job.progress=i+1;yield;}
+                } else {
+                    for (const sym of syms) {
+                        writeSymmetryCopy(sym,x,y,z,a[p+3],write);
+                        if (++work>=192) {work=0;job.progress=i+1;yield;}
+                    }
+                }
+            }
+        }
+
+        function* editSelection(job,source,pose) {
+            // Validate the entire transformed result before removing any input.
+            const output=pose.mode==='delete' ? null : yield* transformedSelection(job,source,pose);
+            if (pose.mode!=='copy') yield* eraseSelectionCells(job,source);
+            if (output) for (let step=1;step<=pose.steps;step++) yield* placeSelectionCells(job,output,pose,step);
+            cancelSelection();
+        }
         function applySelection() {
-            const hasBeenTransformed = selectionGroup.position.lengthSq() > 0.0001 || selectionRotX !== 0 || selectionRotY !== 0 || selectionRotZ !== 0 || selectionScale !== 1;
-            const oX = Math.round(selectionGroup.position.x / VOXEL_SIZE);
-            const oY = Math.round(selectionGroup.position.y / VOXEL_SIZE);
-            const oZ = Math.round(selectionGroup.position.z / VOXEL_SIZE);
-
-            if (transformMode === 'copy') {
-                const steps = numCopies;
-                const pCX = pivotPoint.x, pCY = pivotPoint.y, pCZ = pivotPoint.z;
-
-                // Iterate through copies (1 to numCopies) matching the visual preview logic
-                for (let step = 1; step <= steps; step++) {
-                    const curOffX = oX * step;
-                    const curOffY = oY * step;
-                    const curOffZ = oZ * step;
-
-                    tempSEuler.set(
-                        THREE.MathUtils.degToRad(copyStepRotX * step),
-                        THREE.MathUtils.degToRad(copyStepRotY * step),
-                        THREE.MathUtils.degToRad(copyStepRotZ * step),
-                        'XYZ'
-                    );
-                    const stepScale = Math.pow(copyStepScale, step);
-                    tempSMat.makeRotationFromEuler(tempSEuler);
-                    tempMatrix.makeScale(stepScale, stepScale, stepScale);
-                    tempSMat.multiply(tempMatrix);
-
-                    for (let i = 0; i < selectedVoxelsCount; i++) {
-                        const v = selectedVoxels[i];
-                        tempPos.set(v.x - pCX, v.y - pCY, v.z - pCZ).applyMatrix4(tempSMat);
-                        const rx = Math.round(pCX + tempPos.x + curOffX);
-                        const ry = Math.round(pCY + tempPos.y + curOffY);
-                        const rz = Math.round(pCZ + tempPos.z + curOffZ);
-                        setVoxel(rx, ry, rz, true, v.color, v.mat);
-                    }
-                }
-            } else if (transformMode === 'move' || transformMode === 'free') {
-                if (hasBeenTransformed || baseSelectionRemoved) {
-                    restoreBaseSelectionIfRemoved();
-                    if (!currentStrokeChanges) {
-                        currentStrokeChanges = new StrokeBuffer();
-                        currentStrokeVoxelTracker = new Map();
-                    }
-                    for (let i = 0; i < baseSelectionCount; i++) {
-                        const v = baseSelection[i];
-                        setVoxelCore(v.x, v.y, v.z, false, null);
-                    }
-                    for (let i = 0; i < selectedVoxelsCount; i++) {
-                        const v = selectedVoxels[i];
-                        setVoxel(v.x + oX, v.y + oY, v.z + oZ, true, v.color, v.mat);
-                    }
-                }
-            }
-
-            if (currentStrokeChanges && currentStrokeChanges.count > 0) {
-                undoStack.push(currentStrokeChanges);
-                if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
-                redoStack.length = 0;
-                globalMenuNeedsUpdate = true;
-                currentStrokeChanges = null;
-                currentStrokeVoxelTracker = null;
-            }
-
-            baseSelectionCount = 0;
-            selectedVoxelsCount = 0;
-            baseSelectionRemoved = false;
-            hasSelection = false;
-            selectionGroup.visible = false;
-            pivotIndicator.visible = false;
-            isSettingPivot = false;
-            selectionGroup.position.set(0, 0, 0);
-            selectionGroup.quaternion.identity();
-            leftMenuNeedsUpdate = true;
-            
-            if (typeof previewGroups !== 'undefined') {
-                for (let i = 0; i < previewGroups.length; i++) previewGroups[i].visible = false;
-            }
+            if (!hasSelection || formJob) return;
+            const pose={...selectionPose(),mode:transformMode,syms:activeSymmetries,origin:ZERO_GRID_POS,
+                ox:Math.round(selectionGroup.position.x/VOXEL_SIZE),oy:Math.round(selectionGroup.position.y/VOXEL_SIZE),
+                oz:Math.round(selectionGroup.position.z/VOXEL_SIZE),steps:transformMode==='copy' ? numCopies : 1,
+                sx:copyStepRotX,sy:copyStepRotY,sz:copyStepRotZ,stepScale:copyStepScale};
+            if (pose.mode==='draw' || pose.mode==='paint' || (pose.mode!=='copy' && !pose.ox && !pose.oy && !pose.oz &&
+                !pose.rx && !pose.ry && !pose.rz && pose.scale===1)) { cancelSelection();return; }
+            startSelectionJob('Applying',job=>editSelection(job,baseSelection,pose));
         }
-
-        function cancelSelection() { 
-            restoreBaseSelectionIfRemoved();
-            deleteSelection(false); 
+        function deleteSelection() {
+            if (hasSelection && !formJob) startSelectionJob('Deleting',job=>editSelection(job,baseSelection,{mode:'delete'}));
         }
-
-        function deleteSelection(eraseFromWorld = true) {
-            if (eraseFromWorld) {
-                restoreBaseSelectionIfRemoved();
-                if (!currentStrokeChanges) {
-                    currentStrokeChanges = new StrokeBuffer();
-                    currentStrokeVoxelTracker = new Map();
-                }
-                for (let i = 0; i < baseSelectionCount; i++) {
-                    const v = baseSelection[i];
-                    setVoxelCore(v.x, v.y, v.z, false, null);
-                }
-                if (currentStrokeChanges && currentStrokeChanges.count > 0) {
-                    undoStack.push(currentStrokeChanges);
-                    if (undoStack.length > MAX_UNDO_STEPS) undoStack.shift();
-                    redoStack.length = 0;
-                    globalMenuNeedsUpdate = true;
-                    currentStrokeChanges = null;
-                    currentStrokeVoxelTracker = null;
-                }
+        function cancelSelection() {
+            hideSelectionSource(false);
+            if (baseSelection?.masks) for (const clip of baseSelection.masks.values()) {
+                for (const material of clip.materials) material?.dispose();
+                clip.texture.dispose();
             }
-            baseSelectionCount = selectedVoxelsCount = 0;
-            baseSelectionRemoved = false;
-            hasSelection = selectionGroup.visible = pivotIndicator.visible = isSettingPivot = false;
+            baseSelection=null;
+            hasSelection=selectionGroup.visible=pivotIndicator.visible=isSettingPivot=false;
             selectionGroup.position.set(0,0,0);
             selectionGroup.quaternion.identity();
-            if (typeof previewGroups !== 'undefined') {
-                for (let i = 0; i < previewGroups.length; i++) previewGroups[i].visible = false;
+            for (const g of previewGroups) g.visible=false;
+            leftMenuNeedsUpdate=true;
+        }
+
+        // A trigger stroke owns one undo entry. Queue poses, never full copies of
+        // the selection. Consecutive stamps at the same angle share the result.
+        function* selectionStrokeSteps(job,source,stroke) {
+            let last=null,output=null;
+            while (stroke.open || stroke.queue.length) {
+                if (!stroke.queue.length) {stroke.waiting=true;yield;continue;}
+                const pose=stroke.queue.shift();
+                if (!last || pose.rx!==last.rx || pose.ry!==last.ry || pose.rz!==last.rz || pose.scale!==last.scale) {
+                    output=null;
+                    output=yield* transformedSelection(job,source,pose);
+                }
+                last=pose;
+                yield* placeSelectionCells(job,output,pose,1);
             }
-            leftMenuNeedsUpdate = true;
+        }
+        function queueSelectionStamp(ox,oy,oz) {
+            let stroke=formJob?.stamp;
+            if (!formJob) {
+                stroke={open:true,waiting:false,queue:[]};
+                startSelectionJob('Stamping',job=>selectionStrokeSteps(job,baseSelection,stroke),stroke);
+            }
+            if (!stroke?.open || formJob.phase!=='build') return;
+            const locked=lockCtx.active;
+            stroke.queue.push({...selectionPose(),mode:transformMode,ox,oy,oz,
+                syms:locked ? lockCtx.symmetries : activeSymmetries,origin:locked ? {...lockCtx.startG} : ZERO_GRID_POS});
+            stroke.waiting=false;
+        }
+        function closeSelectionStroke() {
+            if (!formJob?.stamp?.open) return;
+            formJob.stamp.open=formJob.stamp.waiting=false;
+            isDrawing=lockCtx.active=false;
+            lastPaintedPos.set(Infinity,Infinity,Infinity);
         }
 
         function getEffectiveBrushSize(isRight) {
@@ -9921,6 +10049,10 @@ if (cy >= 60 && cy <= 90) {
                 formStatus('Brush stroke cancelled');
                 return;
             }
+            if (job.selection) {
+                closeSelectionStroke();
+                if (message===undefined) message='Selection operation cancelled';
+            }
             if (message===undefined) message=job.brush ? 'Brush stroke cancelled' : 'Shape cancelled';
             if (job.brush) {
                 closeWideBrush(); job.brush.stamps.length=0; job.brushQueue.length=0;
@@ -9966,8 +10098,8 @@ if (cy >= 60 && cy <= 90) {
                 if (formNoticeUntil && now>=formNoticeUntil) { formNoticeUntil=0; formStatus(); }
                 return;
             }
-            if (job.brush?.open && !job.brush.stamps.length) return;
-            const deadline=now+(renderer.xr.isPresenting ? 3 : 8);
+            if (job.stamp?.waiting || (job.brush?.open && !job.brush.stamps.length)) return;
+            const deadline=now+(renderer.xr.isPresenting || job.selection ? 3 : 8);
             const old=currentStrokeChanges, tracker=currentStrokeVoxelTracker;
             try {
                 currentStrokeChanges=job.phase==='build' ? job.history : null;
@@ -9983,16 +10115,18 @@ if (cy >= 60 && cy <= 90) {
                         if (job.brush && job.phase==='build' && nextBrushStroke(job)) return;
                         finishForm(job,job.result); return;
                     }
-                    if (job.brush?.open && !job.brush.stamps.length) break;
+                    if (job.stamp?.waiting || (job.brush?.open && !job.brush.stamps.length)) break;
                 } while (performance.now()<deadline);
                 if (now>=job.nextStatus) {
                     const count=(job.phase==='build' ? job.history.count : job.replayed).toLocaleString();
                     const action={build:job.paint ? 'Drawing' : 'Erasing',rollback:'Restoring',undo:'Undoing',redo:'Redoing'}[job.phase];
-                    formStatus(action+' '+job.name+' · '+count,job.phase==='build' ? 'X TO CANCEL' : '');
+                    const label=job.selection && job.phase==='build' ? job.action+' · '+job.progress.toLocaleString() :
+                        action+' '+job.name+' · '+count;
+                    formStatus(label,job.phase==='build' ? 'X TO CANCEL' : '');
                     job.nextStatus=now+300;
                 }
             } catch(error) {
-                console.warn('Voxel form',error);
+                if (!job.selection || !(error instanceof RangeError)) console.warn('Voxel form',error);
                 if (job.phase==='build') cancelForm(error.message);
                 else {
                     // Restore the intended replay if the model store reports a transient write error.
@@ -10690,11 +10824,6 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        function stampSelection(ox, oy, oz) { for(let i=0; i<selectedVoxelsCount; i++){ const v=selectedVoxels[i]; setVoxel(v.x + ox, v.y + oy, v.z + oz, true, v.color, v.mat); } }
-        function paintSelection(ox, oy, oz) { for(let i=0; i<selectedVoxelsCount; i++){ const v=selectedVoxels[i]; recolorVoxelSet(v.x + ox, v.y + oy, v.z + oz, v.color, v.mat); } }
-
-
-
         function performUndo() {
             if (formGesture) { discardFormGesture(true); return; }
             if (formJob) { if (formJob.phase==='build') cancelForm(); return; }
@@ -10905,7 +11034,6 @@ if (cy >= 60 && cy <= 90) {
                     else { 
                         isDrawing=true; 
                         if(transformMode!=='draw'&&transformMode!=='paint'){ 
-                            ensureBaseSelectionRemoved();
                             dragStartCtrlPos.copy(rightTargetLocal); 
                             dragStartOffset.copy(selectionGroup.position); 
                         } else lastPaintedPos.set(Infinity,Infinity,Infinity); 
@@ -11003,7 +11131,9 @@ if (cy >= 60 && cy <= 90) {
                 }
                 if (formJob.inputBrush.open) { releaseBrushHand(this); return; }
             }
-            if (blockedFormPresses.delete(this) || formJob) return;
+            if (blockedFormPresses.delete(this)) return;
+            if (formJob?.stamp && this===xrRight) closeSelectionStroke();
+            if (formJob) return;
             if (formGesture) { releaseFormGesture(this); return; }
             if (this===xrRight && softRightPress) {
                 softRightPress=false;
@@ -11086,6 +11216,7 @@ if (cy >= 60 && cy <= 90) {
                 blockedFormPresses.delete(controller);
                 if (formJob?.inputBrush?.open) releaseBrushHand(controller);
                 if (controller===xrRight) {
+                    closeSelectionStroke();
                     endRelaxStroke();
                     if (softStroke?.phase==='drag') closeSoftPull(softStroke);
                     softRightPress=softGuides.visible=false;
@@ -11110,7 +11241,7 @@ if (cy >= 60 && cy <= 90) {
             finishEdgeSheet();
             if (formGesture || formPlacement[activeTool]) discardFormGesture();
             blockedFormPresses.clear();
-            closeWideBrush();
+            closeWideBrush();closeSelectionStroke();
             endRelaxStroke();
             if (softStroke?.phase==='drag') closeSoftPull(softStroke);
             softRightPress=softGuides.visible=false;
@@ -11216,10 +11347,10 @@ if (cy >= 60 && cy <= 90) {
                 const xVal = Number(axes.length >= 4 ? axes[2] : axes[0]) || 0;
                 const yVal = Number(axes.length >= 4 ? axes[3] : axes[1]) || 0;
                 if (rightStickReserved) {
+                    if (formJob) continue;
                     if (Math.abs(yVal) > JOYSTICK_DEADZONE && dt > 0) {
                         const nextScale = Math.max(0.1, Math.min(5.0, selectionScale - yVal * 4.5 * dt));
                         if (nextScale !== selectionScale) {
-                            ensureBaseSelectionRemoved();
                             selectionScale = nextScale;
                             updateRotatedSelection();
                             leftMenuNeedsUpdate = true;
@@ -11366,7 +11497,6 @@ if (cy >= 60 && cy <= 90) {
                     } 
                     if(ch){
                         if(!activeSliderDrag.startsWith('step') && !activeSliderDrag.startsWith('arc')) {
-                            ensureBaseSelectionRemoved();
                             updateRotatedSelection();
                         }
                         leftMenuNeedsUpdate=true;
@@ -11449,7 +11579,7 @@ if (cy >= 60 && cy <= 90) {
                         }
                     }
 
-                    if(hasSelection && !isSettingPivot){
+                    if(hasSelection && !isSettingPivot && (!formJob || formJob.stamp?.open)){
                         if (transformMode === 'draw' || transformMode === 'paint' || (transformMode === 'free' && isDrawing)) {
                             selectionGroup.position.set(rightTargetLocal.x - Math.round(selectionCenter.x)*VOXEL_SIZE, rightTargetLocal.y - Math.round(selectionCenter.y)*VOXEL_SIZE, rightTargetLocal.z - Math.round(selectionCenter.z)*VOXEL_SIZE);
                             selectionGroup.quaternion.identity();
@@ -11498,7 +11628,12 @@ if (cy >= 60 && cy <= 90) {
                         }
                     }
                     if(activeTool==='select'&&hasSelection&&!isSettingPivot){ 
-                        if(transformMode==='draw'){ if(!rightTargetLocal.equals(lastPaintedPos)){ stampSelection(Math.round(rightTargetLocal.x/VOXEL_SIZE)-Math.round(selectionCenter.x),Math.round(rightTargetLocal.y/VOXEL_SIZE)-Math.round(selectionCenter.y),Math.round(rightTargetLocal.z/VOXEL_SIZE)-Math.round(selectionCenter.z)); lastPaintedPos.copy(rightTargetLocal); } } else if(transformMode==='paint'){ if(!rightTargetLocal.equals(lastPaintedPos)){ paintSelection(Math.round(rightTargetLocal.x/VOXEL_SIZE)-Math.round(selectionCenter.x),Math.round(rightTargetLocal.y/VOXEL_SIZE)-Math.round(selectionCenter.y),Math.round(rightTargetLocal.z/VOXEL_SIZE)-Math.round(selectionCenter.z)); lastPaintedPos.copy(rightTargetLocal); } } 
+                        if ((transformMode==='draw' || transformMode==='paint') && !rightTargetLocal.equals(lastPaintedPos)) {
+                            queueSelectionStamp(Math.round(rightTargetLocal.x/VOXEL_SIZE)-Math.round(selectionCenter.x),
+                                Math.round(rightTargetLocal.y/VOXEL_SIZE)-Math.round(selectionCenter.y),
+                                Math.round(rightTargetLocal.z/VOXEL_SIZE)-Math.round(selectionCenter.z));
+                            lastPaintedPos.copy(rightTargetLocal);
+                        }
                     } else if(activeTool==='select'&&selectMode==='box'&&isPreviewingBox) updateBoxPreview(drawStartPos,rightTargetLocal,true); 
                     else if(activeTool==='extrude'&&isPreviewingExtrude) updateExtrudePreview(drawStartPos,rightTargetLocal);
                     else if(activeTool==='brush'){ 
