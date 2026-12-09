@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.33
+    VoxTrotBravo v4.34
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.33</title>
+    <title>VoxTrotBravo v4.34</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -61,13 +61,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.33</h2>
+        <h2>VoxTrotBravo v4.34</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.33</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.34</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
@@ -116,6 +116,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 const work = {
                     cells: new Uint32Array(volume), faces: new Uint8Array(volume),
                     used: new Uint32Array(n ** 3), offsets: new Uint32Array(32 ** 3),
+                    visible: new Uint32Array((volume+31)>>>5),
                     boundaryCells: new Uint32Array(6 * n * n),
                     filledEdge: new Uint16Array(6 * n * n),
                     opaqueEdge: new Uint16Array(6 * n * n)
@@ -149,7 +150,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 // 32³ source chunk, including the coarsest 16³ cells at region seams.
                 if (data.length > 1024 * 9) {
                     for (const {x, y, z, layers} of sources) {
-                        if (layers[material]?.indices.length) include(x,y,z,x+32,y+32,z+32);
+                        if (layers[material]?.full || layers[material]?.indices?.length) include(x,y,z,x+32,y+32,z+32);
                     }
                     return bounds;
                 }
@@ -163,12 +164,21 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 return bounds;
             }
 
+            function unitFace(bytes,k,x,y,z,side,step,color) {
+                bytes[k]=x;bytes[k+1]=y;bytes[k+2]=z;bytes[k+3]=side;
+                bytes[k+4]=step;bytes[k+5]=step;
+                bytes[k+6]=color;bytes[k+7]=color>>>8;bytes[k+8]=color>>>16;
+                return k+9;
+            }
+
             return function buildSurface({width, shift, sources, borders}) {
                 const n = width >> shift, step = 1 << shift;
                 const row = n + 2, slab = row * row, start = slab + row + 1;
                 const w = scratch(shift, width);
                 const {cells, faces, used, opaqueEdge, filledEdge} = w;
-                let usedCount = 0;
+                let usedCount=0,filledBlocks=false;
+                const solidRegion=sources.length===64 && (sources.every(c=>c.layers[1]?.full) ||
+                    sources.every(c=>c.layers[0]?.full || c.layers[2]?.full || c.layers[3]?.full));
                 // Each cell has one owner. Opaque material takes precedence over glass
                 // in a mixed distant cell, so a glass sample cannot punch through a solid.
                 for (const mat of [1, 0, 2, 3]) {
@@ -176,20 +186,53 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     for (const chunk of sources) {
                         const layer = chunk.layers[mat];
                         if (!layer) continue;
-                        const {indices, colors} = layer;
-                        const base = start + (chunk.x>>shift) + row*(chunk.y>>shift) + slab*(chunk.z>>shift);
-                        const offsets = w.offsets;
-                        if (!shift) {
-                            for (let i=0, c=0; i<indices.length; i++, c+=3) {
+                        const {indices,colors,flat}=layer;
+                        const base=start+(chunk.x>>shift)+row*(chunk.y>>shift)+slab*(chunk.z>>shift);
+                        const offsets=w.offsets;
+                        if (layer.full) {
+                            // Rows are contiguous in the padded work grid. Only a
+                            // block's shell can have exposed faces. If the entire
+                            // region occludes alike, even its inner seams disappear.
+                            const state=((mat+1)<<24)|flat, size=32>>shift;
+                            const x0=chunk.x>>shift,y0=chunk.y>>shift,z0=chunk.z>>shift;
+                            const xLow=!solidRegion || x0===0, xHigh=!solidRegion || x0+size===n;
+                            filledBlocks=true;
+                            for (let z=0;z<size;z++) for (let y=0;y<size;y++) {
+                                const first=base+z*slab+y*row;
+                                cells.fill(state,first,first+size);
+                                const edge=solidRegion ? (y0+y===0 || y0+y===n-1 || z0+z===0 || z0+z===n-1) :
+                                    (y===0 || z===0 || y===size-1 || z===size-1);
+                                if (edge) for(let x=0;x<size;x++) used[usedCount++]=first+x;
+                                else {
+                                    if (xLow) used[usedCount++]=first;
+                                    if (xHigh) used[usedCount++]=first+size-1;
+                                }
+                            }
+                        } else if (flat>=0 && (!shift || chunk.single)) {
+                            const state=((mat+1)<<24)|flat;
+                            for (let i=0;i<indices.length;i++) {
+                                const id=base+offsets[indices[i]];
+                                if (!cells[id]) used[usedCount++]=id;
+                                cells[id]=state;
+                            }
+                        } else if (!shift) {
+                            for (let i=0,c=0;i<indices.length;i++,c+=3) {
                                 const id=base+offsets[indices[i]];
                                 used[usedCount++]=id;
-                                cells[id]=((mat+1)<<24) | colors[c] | (colors[c+1]<<8) | (colors[c+2]<<16);
+                                cells[id]=((mat+1)<<24)|colors[c]|(colors[c+1]<<8)|(colors[c+2]<<16);
                             }
-                        } else {
-                            for (let i=0, c=0; i<indices.length; i++, c+=3) {
+                        } else if (flat>=0) {
+                            const r=flat&255,g=(flat>>>8)&255,b=flat>>>16;
+                            for (let i=0;i<indices.length;i++) {
                                 const id=base+offsets[indices[i]];
                                 if (!w.count[id]++) w.samples[sampleCount++]=id;
-                                w.red[id]+=colors[c]; w.green[id]+=colors[c+1]; w.blue[id]+=colors[c+2];
+                                w.red[id]+=r;w.green[id]+=g;w.blue[id]+=b;
+                            }
+                        } else {
+                            for (let i=0,c=0;i<indices.length;i++,c+=3) {
+                                const id=base+offsets[indices[i]];
+                                if (!w.count[id]++) w.samples[sampleCount++]=id;
+                                w.red[id]+=colors[c];w.green[id]+=colors[c+1];w.blue[id]+=colors[c+2];
                             }
                         }
                     }
@@ -218,6 +261,18 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     for (let mat=0; mat<4; mat++) {
                         const indices=border.layers[mat];
                         if (!indices) continue;
+                        if (indices===true || indices.length===32768) {
+                            // A full neighbour covers every sample, at any detail level.
+                            const size=32>>shift, state=mat===1 ? 2<<24 : 1<<24;
+                            const u0=(axis===0 ? border.y : axis===1 ? border.z : border.x)>>shift;
+                            const v0=(axis===0 ? border.z : axis===1 ? border.x : border.y)>>shift;
+                            for (let v=0;v<size;v++) for (let u=0;u<size;u++) {
+                                const id=base+du*(u0+u)+dv*(v0+v);
+                                cells[id]=state;
+                                boundaryCells[boundaryCount++]=id;
+                            }
+                            continue;
+                        }
                         for (let i=0; i<indices.length; i++) {
                             const p=indices[i], x=p&31, y=(p>>5)&31, z=p>>10;
                             if ((axis===0 ? x : axis===1 ? y : z)!==edge) continue;
@@ -240,43 +295,77 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 function exposed(packed, mask) { return (mask >>> (packed>>>24)) & 1; }
                 // A merged rectangle consumes at least one of these unit faces.
                 // Count them in this pass to avoid growing and copying buffers during emission.
-                const exposedSides = [0, 0, 0, 0];
+                const exposedSides=[0,0,0,0];
+                const ordered=usedCount>=8192 && !sources.some(c=>c.layers[1]) &&
+                    sources.some(c=>c.layers[0]?.flat>=0 || c.layers[3]?.flat>=0);
+                const visible=w.visible;
+                let visibleCount=0;
+                if (ordered) visible.fill(0);
                 for (let i=0; i<usedCount; i++) {
                     const id = used[i], mat = (cells[id] >>> 24) - 1;
                     const mask = mat === 1 ? 1 : 5;
                     faces[id]=exposed(cells[id-1],mask) | (exposed(cells[id+1],mask)<<1)
                         | (exposed(cells[id-row],mask)<<2) | (exposed(cells[id+row],mask)<<3)
                         | (exposed(cells[id-slab],mask)<<4) | (exposed(cells[id+slab],mask)<<5);
-                    exposedSides[mat] += sidesPerMask[faces[id]];
+                    const maskBits=faces[id];
+                    exposedSides[mat]+=sidesPerMask[maskBits];
+                    if (ordered && maskBits) {
+                        const word=id>>>5,bit=1<<(id&31);
+                        if (!(visible[word]&bit)) visibleCount++;
+                        visible[word]|=bit;
+                    }
                 }
 
                 // One instance is an oriented rectangle, with nine bytes of instance data.
                 const buffers = exposedSides.map(count => count ? new Uint8Array(9 * count) : null);
                 const lengths = [0, 0, 0, 0];
-                for (let i = 0; i < usedCount; i++) {
-                    const id = used[i], color = cells[id], mat = (color >>> 24) - 1;
+                // Start greedy rectangles at their low corner, even if brush
+                // strokes or move operations wrote the surface in random order.
+                let cursor=-1,bits=0;
+                for (let i=0,end=ordered ? visibleCount : usedCount;i<end;i++) {
+                    let id=used[i];
+                    if (ordered) {
+                        while (!bits) bits=visible[++cursor];
+                        id=(cursor<<5)+31-Math.clz32(bits&-bits);
+                        bits&=bits-1;
+                    }
+                    const color=cells[id], mat=(color>>>24)-1;
                     if (!faces[id]) continue;
                     const q = id - start;
                     const x = (q % row) * step, y = (Math.floor(q / row) % row) * step, z = Math.floor(q / slab) * step;
-                    for (let remaining=faces[id]; remaining; remaining &= remaining-1) {
-                        const bit=remaining & -remaining, f=31-Math.clz32(bit);
-                        const axis = f >> 1, du = stride[(axis+1)%3], dv = stride[(axis+2)%3];
-                        let across = 1, down = 1;
-                        // Individual neon voxels carry their own face highlight.
-                        if (mat !== 2) {
-                            let p = id + du;
-                            while ((faces[p] & bit) && cells[p] === color) { across++; p += du; }
-                            nextRow: for (; ; down++) {
-                                p = id + down * dv;
-                                for (let u = 0; u < across; u++, p += du) {
-                                    if (!(faces[p] & bit) || cells[p] !== color) break nextRow;
-                                }
+                    // A merge must start in a positive direction and match the
+                    // exact packed material and color. Skip the rectangle search
+                    // entirely for isolated cells and individual neon highlights.
+                    let remaining=faces[id];
+                    const merge=mat!==2 && (cells[id+1]===color || cells[id+row]===color || cells[id+slab]===color);
+                    faces[id]=0;
+                    if (!merge) {
+                        const b=buffers[mat];
+                        let k=lengths[mat];
+                        if (remaining&1) k=unitFace(b,k,x,y,z,0,step,color);
+                        if (remaining&2) k=unitFace(b,k,x+step,y,z,1,step,color);
+                        if (remaining&4) k=unitFace(b,k,x,y,z,2,step,color);
+                        if (remaining&8) k=unitFace(b,k,x,y+step,z,3,step,color);
+                        if (remaining&16) k=unitFace(b,k,x,y,z,4,step,color);
+                        if (remaining&32) k=unitFace(b,k,x,y,z+step,5,step,color);
+                        lengths[mat]=k;
+                        continue;
+                    }
+                    for (;remaining;remaining&=remaining-1) {
+                        const bit=remaining&-remaining, f=31-Math.clz32(bit);
+                        let across=1,down=1;
+                        const axis=f>>1,du=stride[(axis+1)%3],dv=stride[(axis+2)%3];
+                        let p=id+du;
+                        while ((faces[p]&bit) && cells[p]===color) {across++;p+=du;}
+                        nextRow: for (;;down++) {
+                            p=id+down*dv;
+                            for (let u=0;u<across;u++,p+=du) {
+                                if (!(faces[p]&bit) || cells[p]!==color) break nextRow;
                             }
                         }
-                        if (across===1 && down===1) faces[id] &= ~bit;
-                        else for (let v=0; v<down; v++) {
-                            let p=id+v*dv;
-                            for (let u=0; u<across; u++, p+=du) faces[p] &= ~bit;
+                        if (across!==1 || down!==1) for (let v=0;v<down;v++) {
+                            p=id+v*dv;
+                            for (let u=0;u<across;u++,p+=du) faces[p]&=~bit;
                         }
                         const out = buffers[mat], k = lengths[mat];
                         out[k] = x + (f === 1 ? step : 0);
@@ -287,12 +376,17 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                         lengths[mat] += 9;
                     }
                 }
-                for (let i = 0; i < usedCount; i++) {
-                    const id = used[i];
-                    cells[id] = 0;
-                    if (shift) w.best[id] = 0;
+                if (filledBlocks || usedCount>cells.length/4) {
+                    cells.fill(0);
+                    if (shift) w.best.fill(0);
+                } else {
+                    for (let i=0;i<usedCount;i++) {
+                        const id=used[i];
+                        cells[id]=0;
+                        if (shift) w.best[id]=0;
+                    }
+                    for (let i=0;i<boundaryCount;i++) cells[boundaryCells[i]]=0;
                 }
-                for (let i=0; i<boundaryCount; i++) cells[boundaryCells[i]]=0;
                 return buffers.map((buffer, m) => {
                     if (!buffer) return null;
                     // Each published buffer owns exactly the bytes used by this mesh.
@@ -1172,73 +1266,155 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         const chunks = new Map(); 
         const dirtyChunks = new Set();
 
-        // On disk, each layer is already sorted by local index. Keep that compact form
-        // until the first structural edit, when a reverse lookup makes swaps inexpensive.
+        // Untouched file layers are already sorted. During edits, use a compact
+        // hash table of slot numbers for thin surfaces and direct indexing only
+        // when the layer fills out. No second copy of the voxel coordinates.
         class ChunkLayer {
             constructor(cx, cy, cz, matType, capacity = 16) {
-                this.cx = cx; this.cy = cy; this.cz = cz; this.matType = matType;
-                this.count = 0;
-                this.indexToLocal = new Uint16Array(Math.max(1, capacity));
-                this.colors = new Uint8Array(this.indexToLocal.length * 3);
-                this.reverse = null;
+                this.cx=cx; this.cy=cy; this.cz=cz; this.matType=matType;
+                this.count=0;
+                this.indexToLocal=new Uint16Array(Math.max(1,capacity));
+                this.colors=new Uint8Array(this.indexToLocal.length*3);
+                this.reverse=null;
+                this.hashShift=0;
+                this.flat=-2; // -2 unknown, -1 varied, otherwise exact RGB (including black)
+            }
+            uniformRGB() {
+                if (this.flat!==-2) return this.flat;
+                const c=this.colors, rgb=readRGB(c,0);
+                for (let j=3,end=this.count*3;j<end;j+=3) if (readRGB(c,j)!==rgb) return this.flat=-1;
+                return this.flat=rgb;
             }
             indexOf(local) {
-                if (this.reverse instanceof Map) return this.reverse.get(local) ?? 65535;
-                if (this.reverse) return this.reverse[local];
-                let lo = 0, hi = this.count;
-                while (lo < hi) {
-                    const mid = (lo + hi) >>> 1;
-                    if (this.indexToLocal[mid] < local) lo = mid + 1;
-                    else hi = mid;
+                const table=this.reverse;
+                if (table) {
+                    if (!this.hashShift) return table[local];
+                    let p=Math.imul(local,0x9e3779b1)>>>this.hashShift;
+                    while (table[p]!==65535 && this.indexToLocal[table[p]]!==local) p=(p+1)&(table.length-1);
+                    return table[p];
                 }
-                return lo < this.count && this.indexToLocal[lo] === local ? lo : 65535;
-            }
-            prepareEdit() {
-                if (this.reverse && (!(this.reverse instanceof Map) || this.count<1024)) return;
-                if (this.count<1024) {
-                    this.reverse=new Map();
-                    for(let i=0;i<this.count;i++) this.reverse.set(this.indexToLocal[i],i);
-                } else {
-                    this.reverse=new Uint16Array(CHUNK_VOL);
-                    this.reverse.fill(65535);
-                    for(let i=0;i<this.count;i++) this.reverse[this.indexToLocal[i]]=i;
+                let lo=0,hi=this.count;
+                while (lo<hi) {
+                    const mid=(lo+hi)>>>1;
+                    if (this.indexToLocal[mid]<local) lo=mid+1;
+                    else hi=mid;
                 }
+                return lo<this.count && this.indexToLocal[lo]===local ? lo : 65535;
             }
-            setIndex(local,index) {
-                if (this.reverse instanceof Map) {
-                    if(index===65535) this.reverse.delete(local);
-                    else this.reverse.set(local,index);
-                } else this.reverse[local]=index;
+            prepareEdit(needed) {
+                if (this.reverse && (!this.hashShift || needed*8<=this.reverse.length*5)) return;
+                let size=32;
+                while (size<CHUNK_VOL && needed*8>size*5) size*=2;
+                const table=this.reverse=new Uint16Array(size);
+                table.fill(65535);
+                this.hashShift=size===CHUNK_VOL ? 0 : Math.clz32(size-1);
+                for (let i=0;i<this.count;i++) this.putIndex(this.indexToLocal[i],i);
+            }
+            putIndex(local,i) {
+                const table=this.reverse;
+                if (!this.hashShift) {table[local]=i;return;}
+                let p=Math.imul(local,0x9e3779b1)>>>this.hashShift;
+                while (table[p]!==65535) p=(p+1)&(table.length-1);
+                table[p]=i;
+            }
+            eraseIndex(local,i) {
+                const table=this.reverse, shift=this.hashShift;
+                if (!shift) {table[local]=65535;return;}
+                const mask=table.length-1;
+                let hole=Math.imul(local,0x9e3779b1)>>>shift;
+                while (table[hole]!==i) hole=(hole+1)&mask;
+                // Keep probe chains intact across a deletion and across slot zero.
+                for (let p=(hole+1)&mask;table[p]!==65535;p=(p+1)&mask) {
+                    const home=Math.imul(this.indexToLocal[table[p]],0x9e3779b1)>>>shift;
+                    if (((p-home)&mask)>=((p-hole)&mask)) {table[hole]=table[p];hole=p;}
+                }
+                table[hole]=65535;
             }
             insert(local) {
-                this.prepareEdit();
-                if (this.count === this.indexToLocal.length) {
-                    const capacity = Math.min(CHUNK_VOL, this.count * 2);
-                    const indices = new Uint16Array(capacity), colors = new Uint8Array(capacity * 3);
+                this.prepareEdit(this.count+1);
+                if (this.count===this.indexToLocal.length) {
+                    const capacity=Math.min(CHUNK_VOL,this.count*2);
+                    const indices=new Uint16Array(capacity), colors=new Uint8Array(capacity*3);
                     indices.set(this.indexToLocal); colors.set(this.colors);
-                    this.indexToLocal = indices; this.colors = colors;
+                    this.indexToLocal=indices; this.colors=colors;
                 }
-                const i = this.count++;
-                this.indexToLocal[i] = local;
-                this.setIndex(local, i);
+                const i=this.count++;
+                this.indexToLocal[i]=local;
+                this.putIndex(local,i);
                 return i;
             }
-            removeAt(local, i) {
-                this.prepareEdit();
-                const end = --this.count;
-                if (i !== end) {
-                    const moved = this.indexToLocal[end];
-                    this.indexToLocal[i] = moved;
-                    this.setIndex(moved, i);
-                    this.colors.copyWithin(i*3, end*3, end*3+3);
+            removeAt(local,i) {
+                this.prepareEdit(this.count);
+                this.eraseIndex(local,i);
+                const end=--this.count;
+                if (i!==end) {
+                    const moved=this.indexToLocal[end],table=this.reverse;
+                    let p=moved;
+                    if (this.hashShift) {
+                        p=Math.imul(moved,0x9e3779b1)>>>this.hashShift;
+                        while (table[p]!==end) p=(p+1)&(table.length-1);
+                    }
+                    table[p]=i;
+                    this.indexToLocal[i]=moved;
+                    const c=this.colors, j=i*3, k=end*3;
+                    c[j]=c[k];c[j+1]=c[k+1];c[j+2]=c[k+2];
                 }
-                this.setIndex(local, 65535);
+                if (this.flat<0) this.flat=-2;
             }
         }
 
         // Regions batch up to 4³ chunks. Both eyes draw the same world-space surfaces.
         const REGION_WIDTH = 4 * CHUNK_SIZE;
-        const regions = new Map(), pendingSurfaces = new Set(), touchedRegions = new Set();
+        // Indexed min-heap. Reprioritize a pending region in place when a
+        // stroke or camera movement changes its rank. Old projects retain no jobs.
+        class SurfaceQueue {
+            constructor() { this.items=[];this.sequence=0; }
+            get size() { return this.items.length; }
+            clear() {
+                for (const r of this.items) r.queueIndex=-1;
+                this.items.length=this.sequence=0;
+            }
+            before(a,b) {
+                return a.queueScore<b.queueScore || (a.queueScore===b.queueScore && a.queueOrder<b.queueOrder);
+            }
+            place(i,r) {
+                const q=this.items;
+                while (i>0) {
+                    const parent=(i-1)>>>1;
+                    if (!this.before(r,q[parent])) break;
+                    q[i]=q[parent];q[i].queueIndex=i;
+                    i=parent;
+                }
+                for (;;) {
+                    let child=2*i+1;
+                    if (child>=q.length) break;
+                    if (child+1<q.length && this.before(q[child+1],q[child])) child++;
+                    if (!this.before(q[child],r)) break;
+                    q[i]=q[child];q[i].queueIndex=i;
+                    i=child;
+                }
+                q[i]=r;r.queueIndex=i;
+            }
+            add(r) {
+                const edited=r.drawn>=0 && r.drawn!==r.revision;
+                const rank=softStroke?.handoff?.has(r) && r.drawn<r.revision ? -1 :
+                    (r.visible ? 0 : 4)+(edited ? 0 : r.level<0 ? 1 : 2);
+                const score=rank*1e8+Math.min(r.depth,1e7);
+                let i=r.queueIndex;
+                if (i<0) { i=this.items.length; r.queueOrder=++this.sequence; }
+                else if (score===r.queueScore) return;
+                r.queueScore=score;
+                this.place(i,r);
+            }
+            delete(r) {
+                const i=r.queueIndex;
+                if (i<0) return;
+                r.queueIndex=-1;
+                const last=this.items.pop();
+                if (last!==r) this.place(i,last);
+            }
+        }
+        const regions=new Map(),pendingSurfaces=new SurfaceQueue(),touchedRegions=new Set();
         const surfaceMaterial = voxelMaterials.map((base, mat) => {
             const material = base.clone();
             material.vertexColors = true;
@@ -1805,7 +1981,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             if (!r) {
                 r = {key, x: x * REGION_WIDTH, y: y * REGION_WIDTH, z: z * REGION_WIDTH,
                     chunks: [], meshes: [], count: 0, revision: 0, drawn: -1, level: -1, target: 0,
-                    visible: false, lastVisible: -Infinity, depth: Infinity};
+                    visible: false, lastVisible: -Infinity, depth: Infinity, queueIndex:-1, queueScore:0, queueOrder:0};
                 r.bounds = new THREE.Box3();
                 regions.set(key, r);
                 nextSurfaceView = 0;
@@ -1876,13 +2052,32 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             dirtyChunks.clear();
         }
 
+        // A uniform layer needs one RGB value. If every cell is occupied we
+        // also know every index, including all six border slabs, implicitly.
+        // A negative flat value always means the original colors must be used.
+        function layerSnapshot(l,borderOnly,colorsOnly,transfers) {
+            if (!l?.count) return null;
+            const flat=l.uniformRGB(), full=flat>=0 && l.count===CHUNK_VOL;
+            let indices=null,colors=null;
+            if (!full && !colorsOnly) {
+                indices=transfers ? l.indexToLocal.slice(0,l.count) : l.indexToLocal.subarray(0,l.count);
+                if (transfers) transfers.push(indices.buffer);
+            }
+            if (flat<0 && !borderOnly) {
+                colors=transfers ? l.colors.slice(0,l.count*3) : l.colors.subarray(0,l.count*3);
+                if (transfers) transfers.push(colors.buffer);
+            }
+            return {indices,colors,flat,full};
+        }
         function surfaceSnapshot(r, reference = null) {
             const sources = [], borders = [];
             for (const chunk of r.chunks) {
                 const x = chunk.cx * CHUNK_SIZE - r.x, y = chunk.cy * CHUNK_SIZE - r.y, z = chunk.cz * CHUNK_SIZE - r.z;
-                sources.push({x, y, z, layers: reference ? reference(chunk,false) : chunk.layers.map(l => l?.count ? {
-                    indices: l.indexToLocal.subarray(0, l.count), colors: l.colors.subarray(0, l.count*3)
-                } : null)});
+                let active=0;
+                for (const layer of chunk.layers) if (layer?.count) active++;
+                if (!active) continue;
+                sources.push({x,y,z,single:active===1,layers:reference ? reference(chunk,false) :
+                    chunk.layers.map(l=>layerSnapshot(l,false,false,null))});
             }
             // Include the six bordering slabs even when this region has no chunk on that
             // side yet. Edits, removal and different neighbouring detail levels use the same halo.
@@ -1893,8 +2088,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     const y = axis === 0 ? u : axis === 1 ? edge : v;
                     const z = axis === 0 ? v : axis === 1 ? u : edge;
                     const c = getChunkFast((r.x >> 5) + x, (r.y >> 5) + y, (r.z >> 5) + z);
-                    if (c) borders.push({side, x: x*32, y: y*32, z: z*32,
-                        layers: reference ? reference(c,true) : c.layers.map(l => l?.count ? l.indexToLocal.subarray(0,l.count) : null)});
+                    if (c && c.layers.some(l=>l?.count)) borders.push({side, x: x*32, y: y*32, z: z*32,
+                        layers: reference ? reference(c,true) : c.layers.map(l=>l?.count===CHUNK_VOL ? true : l?.count ? l.indexToLocal.subarray(0,l.count) : null)});
                 }
             }
             return {width: REGION_WIDTH, shift: r.target, sources, borders};
@@ -2003,7 +2198,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     if (colorsOnly) {
                         const resident = chunks.get(key).layers;
                         for (let m = 0; m < layers.length; m++) if (layers[m]) resident[m].colors = layers[m].colors;
-                    } else chunks.set(key,{layers, border: layers.map(l => l ? l.indices : null)});
+                    } else chunks.set(key,{layers, border: layers.map(l=>l?.full ? true : l?.indices || null)});
                 }
                 const job = data.job;
                 for (const source of job.sources) source.layers = chunks.get(source.layers).layers;
@@ -2024,16 +2219,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                     const colorsOnly = !!current;
                     if (cached) workerCachedBytes -= cached.bytes;
                     let size = colorsOnly ? cached.bytes : 0;
-                    const layers = chunk.layers.map(l => {
-                        if (!l?.count) return null;
-                        // Transfer fresh copies of exactly the active ranges. Both
-                        // the editor and the file encoder continue to own the originals.
-                        const indices = colorsOnly ? null : l.indexToLocal.slice(0,l.count);
-                        const colors = borderOnly ? null : l.colors.slice(0,3*l.count);
-                        if (indices) { transfers.push(indices.buffer); size += indices.byteLength; }
-                        if (colors) { transfers.push(colors.buffer); size += colors.byteLength; }
-                        return {indices,colors};
-                    });
+                    const layers=chunk.layers.map(l=>layerSnapshot(l,borderOnly,colorsOnly,transfers));
+                    for (const l of layers) if (l) size+=(l.indices?.byteLength||0)+(l.colors?.byteLength||0);
                     updates.push({key,layers,colorsOnly});
                     cached = {version: chunk.surfaceVersion, bytes: size, full: !borderOnly};
                     workerCachedBytes += size;
@@ -2081,15 +2268,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             const deadline=performance.now()+1.5;
             let next, job;
             while (true) {
-                next = null;
-                let best = Infinity;
-                for (const r of pendingSurfaces) {
-                    // Display edits first, then fill visible regions, then refine them.
-                    const edited = r.drawn >= 0 && r.drawn !== r.revision;
-                    const rank = softStroke?.handoff?.has(r) && r.drawn<r.revision ? -1 : (r.visible ? 0 : 4) + (edited ? 0 : r.level < 0 ? 1 : 2);
-                    const score = rank * 1e8 + Math.min(r.depth, 1e7);
-                    if (score < best) { best = score; next = r; }
-                }
+                next=pendingSurfaces.items[0];
                 if (!next) return;
                 pendingSurfaces.delete(next);
                 job = {region: next, revision: next.revision, level: next.target};
@@ -5229,6 +5408,7 @@ if (cy >= 60 && cy <= 90) {
         const VTB_PAGE_SIZE = 1024 * 1024;
         const VTB_MAX_CHUNK = 7 + 4 * 2 + CHUNK_VOL * 5;
         const vtbSortedPairs = new Uint32Array(CHUNK_VOL);
+        const vtbWords=new Uint32Array(CHUNK_VOL>>5), vtbSlots=new Uint16Array(CHUNK_VOL);
         let activeVTBSave = null, vtbLoading = false, vtbSnapshotChunks = null;
         const vtbTaskQueue = [], vtbTaskChannel = new MessageChannel();
         vtbTaskChannel.port1.onmessage = () => vtbTaskQueue.shift()();
@@ -5264,25 +5444,63 @@ if (cy >= 60 && cy <= 90) {
                 const locals = layer.indexToLocal, colors = layer.colors;
                 view.setUint16(p, count, true);
                 p += 2;
-                // Loaded layers are in file order. Only edited layers need sorting.
-                const pairs = layer.reverse ? vtbSortedPairs.subarray(0, count) : null;
-                if (pairs) {
-                    for (let i = 0; i < count; i++) pairs[i] = (locals[i] << 16) | i;
-                    pairs.sort();
+                // VTB1 is always in local-cell order. A full layer has zero gaps.
+                // Large edited layers already have the inverse permutation in memory.
+                const flat=layer.uniformRGB();
+                const direct=layer.reverse && !layer.hashShift;
+                let pairs=null;
+                if (count===CHUNK_VOL) {
+                    bytes.fill(0,p,p+count);
+                    p+=count;
+                } else {
+                    if (layer.reverse) {
+                        pairs=vtbSortedPairs.subarray(0,count);
+                        if (count>=512) {
+                            // An occupancy bit per possible position yields the
+                            // same ascending sequence without a comparison sort.
+                            const table=direct ? layer.reverse : vtbSlots;
+                            for (let i=0;i<count;i++) {
+                                const local=locals[i];
+                                vtbWords[local>>>5]|=1<<(local&31);
+                                if (!direct) table[local]=i;
+                            }
+                            let j=0;
+                            for (let w=0;w<vtbWords.length;w++) {
+                                let word=vtbWords[w];
+                                if (!word) continue;
+                                vtbWords[w]=0;
+                                while (word) {
+                                    const local=(w<<5)+31-Math.clz32(word&-word);
+                                    pairs[j++]=(local<<16)|table[local];
+                                    word&=word-1;
+                                }
+                            }
+                        } else {
+                            for (let i=0;i<count;i++) pairs[i]=(locals[i]<<16)|i;
+                            pairs.sort();
+                        }
+                    }
+                    let previous=-1;
+                    for (let i=0;i<count;i++) {
+                        const local=pairs ? pairs[i]>>>16 : locals[i];
+                        const delta=local-previous-1;
+                        previous=local;
+                        if (delta<128) bytes[p++]=delta;
+                        else {bytes[p++]=128|(delta&127);bytes[p++]=delta>>>7;}
+                    }
                 }
-                let previous = -1;
-                for (let i = 0; i < count; i++) {
-                    const local = pairs ? pairs[i] >>> 16 : locals[i];
-                    const delta = local - previous - 1;
-                    previous = local;
-                    if (delta < 128) bytes[p++] = delta;
-                    else { bytes[p++] = 128 | (delta & 127); bytes[p++] = delta >>> 7; }
-                }
-                for (let i = 0; i < count; i++) {
-                    const slot = pairs ? pairs[i] & 65535 : i, color = slot * 3;
-                    bytes[p+i] = colors[color];
-                    bytes[p+count+i] = colors[color+1];
-                    bytes[p+2*count+i] = colors[color+2];
+                if (flat>=0) {
+                    bytes.fill(flat,p,p+count);
+                    bytes.fill(flat>>>8,p+count,p+2*count);
+                    bytes.fill(flat>>>16,p+2*count,p+3*count);
+                } else {
+                    const order=count===CHUNK_VOL && direct ? layer.reverse : pairs;
+                    for (let i=0;i<count;i++) {
+                        const j=3*(order ? order[i]&65535 : i);
+                        bytes[p+i]=colors[j];
+                        bytes[p+count+i]=colors[j+1];
+                        bytes[p+2*count+i]=colors[j+2];
+                    }
                 }
                 p += 3 * count;
             }
@@ -6554,7 +6772,10 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
             if (newMat >= 0) {
-                const rgb = chunk.layers[newMat].colors, j = 3 * i;
+                const layer=chunk.layers[newMat], rgb=layer.colors, j=3*i;
+                const color=state&0xffffff;
+                if (layer.count===1) layer.flat=color;
+                else if (layer.flat!==color) layer.flat=-2;
                 rgb[j] = state; rgb[j+1] = state >>> 8; rgb[j+2] = state >>> 16;
             }
             chunk.surfaceVersion++;
@@ -6715,7 +6936,32 @@ if (cy >= 60 && cy <= 90) {
             }
         }
 
-        // Fit occupied blocks to the actual cell bounds. Thin sheets stay thin
+        // Join only flush, equally colored opaque preview boxes. Every join
+        // covers exactly the same volume. Preserve glass layers and neon edges.
+        function* mergeSelectionBlocks(grid,data,w,h) {
+            for (let axis=0;axis<3;axis++) {
+                const step=axis===0 ? 1 : axis===1 ? w : w*h;
+                const u=(axis+1)%3,v=(axis+2)%3;
+                let work=0;
+                for (let i=0;i<grid.length;i++) {
+                    if (++work>=2048) { work=0;yield; }
+                    if (!grid[i]) continue;
+                    const p=(grid[i]-1)*7, state=data[p+6], kind=state>>>24;
+                    if (kind!==1 && kind!==4) continue;
+                    for (let j=i+step;j<grid.length && grid[j];j+=step) {
+                        const q=(grid[j]-1)*7;
+                        if (data[q+6]!==state || data[p+axis+3]+1!==data[q+axis] ||
+                            data[p+u]!==data[q+u] || data[p+u+3]!==data[q+u+3] ||
+                            data[p+v]!==data[q+v] || data[p+v+3]!==data[q+v+3]) break;
+                        data[p+axis+3]=data[q+axis+3];
+                        data[q+6]=grid[j]=0;
+                        if (++work>=2048) {work=0;yield;}
+                    }
+                }
+            }
+        }
+
+        // Fit occupied blocks to their actual bounds. Thin sheets stay thin
         // even at the coarsest preview level. Never allocate from empty volume.
         function* selectionBlocks(cells) {
             if (cells.count<=SEL_PREVIEW_LIMIT) return null;
@@ -6759,6 +7005,17 @@ if (cy >= 60 && cy <= 90) {
                     data[i*7+6]=(((k%16)/4+1)<<24) | Math.round(rgb[k+1]/rgb[k]) |
                         (Math.round(rgb[k+2]/rgb[k])<<8) | (Math.round(rgb[k+3]/rgb[k])<<16);
                     if ((i&2047)===2047) yield;
+                }
+                if (grid && grid.length<=used*4) {
+                    yield* mergeSelectionBlocks(grid,data,w,h);
+                    let n=0;
+                    for (let i=0;i<used;i++) {
+                        if ((i&2047)===2047) yield;
+                        if (!data[i*7+6]) continue;
+                        if (n!==i) for (let k=0;k<7;k++) data[n*7+k]=data[i*7+k];
+                        n++;
+                    }
+                    used=n;
                 }
                 return data.subarray(0,used*7);
             }
