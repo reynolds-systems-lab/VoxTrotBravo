@@ -1,5 +1,5 @@
  	<!-- 
-    VoxTrotBravo v4.35
+    VoxTrotBravo v4.36
     Copyright (c) 2024-2026 Rob Reynolds. All Rights Reserved.
     Unauthorized copying, modification, or distribution is strictly prohibited.
 -->
@@ -8,7 +8,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VoxTrotBravo v4.35</title>
+    <title>VoxTrotBravo v4.36</title>
     <style>
 :root{color-scheme:dark;--ink:#f0e8d3;--muted:#aeb8ac;--accent:#ffb064;--accent2:#b4e58b;--surface:#1b2521;--line:#56685a}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#111715;color:var(--ink);font-family:Consolas,'Lucida Console',monospace}canvas{display:block}button{font:inherit}
@@ -54,6 +54,12 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 #box-size-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
 #box-size-fields input{display:block;width:100%;margin-top:4px;padding:5px;color:#273728;background:#e9ecd9;border:1px solid #646a59;font:inherit}
 #box-size-axes .snap-control{margin-top:9px}
+#desktop-origin fieldset{padding:0;margin:0;border:0;min-width:0}
+#origin-fields,#origin-turns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#origin-fields label{font:700 12px Consolas,monospace}
+#origin-fields input{width:100%;display:block;margin-top:4px;padding:5px;color:#273728;background:#e9ecd9;border:1px solid #646a59;font:inherit}
+#origin-directions{display:block;margin:10px 0;color:#354432;font:700 12px Consolas,monospace;white-space:pre-wrap}
+#origin-form .snap-control{margin-top:8px}#origin-form button[type=submit]{background:#813c48}
 </style>
     <script type="importmap">
         {
@@ -66,18 +72,18 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
 </head>
 <body>
     <div id="loading-overlay">
-        <h2>VoxTrotBravo v4.35</h2>
+        <h2>VoxTrotBravo v4.36</h2>
         <p>Preparing studio…</p>
         <div class="spinner"></div>
     </div>
 
     <section id="ui-container" class="glass-surface" aria-label="VoxTrotBravo controller guide">
-        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.35</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
+        <div class="brand-head"><div class="brand-logo"><div class="brand-mark" aria-hidden="true"></div><div><h1>VoxTrotBravo <small>v4.36</small></h1></div></div><button id="toggle-help" class="icon-btn" aria-label="Show or hide controller guide" title="Collapse guide">−</button></div>
         <div class="ui-content"><div class="eyebrow">Controller quick guide</div>
             <div class="command-rows">
                 <div class="command"><b>A · Right</b><span>Tool settings · choose hands and wrist tilt for each form</span></div>
                 <div class="command"><b>B · Right</b><span>Material and color controls</span></div>
-                <div class="command"><b>X · Left</b><span>Tool index · press X once to end an active Point Sheet</span></div>
+                <div class="command"><b>X · Left</b><span>Tool index · Edit includes Model Origin · press X once to end a Point Sheet</span></div>
                 <div class="command"><b>Y · Left</b><span>Global menu · studio, symmetry, arrays and files</span></div>
                 <div class="command"><b>Triggers</b><span>Right to draw, select, smooth, or soft sculpt · left to erase/drop or pin a line start</span></div>
                 <div class="command"><b>Thumbsticks</b><span>Click for hue or saturation · horizontal adjusts it · vertical adjusts lightness</span></div>
@@ -87,7 +93,22 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         </div>
     </section>
     <section id="workspace-status" class="glass-surface" aria-label="Project statistics"><div class="status-heading"><span>LIVE WORKSPACE</span><span id="hud-current-tool">BRUSH</span></div><div class="status-value" id="hud-voxels">0</div><div class="status-detail"><span>VOXELS</span><span id="hud-perf">READY</span></div><div id="form-status" hidden><output id="form-message" aria-live="polite"></output> <button id="cancel-form" type="button">Cancel</button></div></section>
-    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><div id="desktop-form-options" hidden><div class="section-label">Form placement</div><div class="snap-control"><button type="button" data-form-mode="one">1 hand</button><button type="button" data-form-mode="two">2 hands</button><button type="button" data-form-mode="tilt">Wrist tilt</button></div></div><section id="desktop-box-size" hidden>
+    <aside id="tools-drawer" class="glass-surface" hidden aria-label="Desktop tool library"><div class="drawer-head"><h2>Tool library</h2><button id="close-tool-drawer" class="icon-btn" aria-label="Close tool library">×</button></div><div id="desktop-tool-tabs" class="drawer-tabs"><button data-tool-page="mark">01 MARK</button><button data-tool-page="build">02 FORMS</button><button data-tool-page="edit">03 EDIT</button></div><div id="desktop-tool-list"></div><section id="desktop-origin" hidden>
+        <div class="section-label">Model origin</div>
+        <form id="origin-form"><fieldset>
+            <p class="drawer-note">Set zero in original project voxels. In VR, tap the right trigger at the new zero.</p>
+            <div id="origin-fields">
+                <label>X <input type="number" name="x" step="1" min="-1048576" max="1048575" required></label>
+                <label>Y <input type="number" name="y" step="1" min="-1048576" max="1048575" required></label>
+                <label>Z <input type="number" name="z" step="1" min="-1048576" max="1048575" required></label>
+            </div>
+            <div class="section-label">Turn about a local axis</div>
+            <div id="origin-turns" class="snap-control"></div>
+            <output id="origin-directions" aria-live="polite"></output>
+            <div class="snap-control"><button type="button" id="origin-reset">Reset to original</button><button type="button" id="origin-discard">Discard changes</button></div>
+            <div class="snap-control"><button type="submit">Apply origin</button></div>
+        </fieldset></form>
+    </section><div id="desktop-form-options" hidden><div class="section-label">Form placement</div><div class="snap-control"><button type="button" data-form-mode="one">1 hand</button><button type="button" data-form-mode="two">2 hands</button><button type="button" data-form-mode="tilt">Wrist tilt</button></div></div><section id="desktop-box-size" hidden>
         <div class="section-label">Box dimensions</div>
         <label><input type="checkbox" id="box-size-enabled"> Show voxel size</label>
         <form id="box-size-axes" hidden>
@@ -516,6 +537,7 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             {id:'select',name:'Select / Transform',kind:'Edit'},
             {id:'softSculpt',name:'Soft Sculpt',kind:'Edit'},
             {id:'relax',name:'Smooth / Relax',kind:'Edit'},
+            {id:'origin',name:'Model Origin',kind:'Edit'},
             {id:'bouncy',name:'Particle Brush',kind:'Draw'},
             {id:'torus',name:'Torus / Arch',kind:'Shape'}
         ];
@@ -2036,7 +2058,8 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
         function disposeSurfaces(meshes) {
             for (const mesh of meshes) { modelGroup.remove(mesh); mesh.geometry.dispose(); }
         }
-        function resetSurfaces() {
+        function resetSurfaces(keepOriginSurfaces=false) {
+            if (!keepOriginSurfaces) releaseOriginSurfaces();
             extrudePreviewCache = null;
             for (const r of regions.values()) disposeSurfaces(r.meshes);
             regions.clear();
@@ -2047,8 +2070,9 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             nextSurfaceView = 0;
         }
         const borderDirections = [[-1,0,0], [1,0,0], [0,-1,0], [0,1,0], [0,0,-1], [0,0,1]];
-        function flushDirtyChunks() {
+        function flushDirtyChunks(keepOriginSurfaces=false) {
             if (!dirtyChunks.size) return;
+            if (!keepOriginSurfaces && originSurfaceHold) releaseOriginSurfaces();
             extrudePreviewCache = null;
             for (const c of dirtyChunks) {
                 touchedRegions.add(c.region);
@@ -2214,12 +2238,13 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
             }
             disposeSurfaces(r.meshes);
             for (const mesh of replacement) {
-                mesh.visible=!softStroke?.handoff?.has(r);
+                mesh.visible=!originSurfaceHold && !softStroke?.handoff?.has(r);
                 modelGroup.add(mesh);
             }
             rememberPreviousSurface(r);
             r.batches = job.level>=2 ? batches : null;
             r.meshes = replacement; r.level = job.level; r.drawn = job.revision;
+            if (originSurfacePending?.delete(r) && !originSurfacePending.size) releaseOriginSurfaces();
             if (r.drawn === r.revision && r.level === r.target) pendingSurfaces.delete(r);
             else pendingSurfaces.add(r);
         }
@@ -2472,6 +2497,136 @@ button:focus-visible{outline:3px solid #dc732f;outline-offset:2px}
                 return -1;
             }
             materialAt(local) { return this.findVoxel(local) >> 16; }
+        }
+
+        // Voxel coordinates in the current frame map exactly onto the original project lattice.
+        const projectFrame = new THREE.Matrix4(), originDraft = new THREE.Matrix4();
+        const originGridLimit = 32768 * CHUNK_SIZE;
+        const originAxes = ['X', 'Y', 'Z'];
+        const quarterTurns = originAxes.map((axis, i) => {
+            const direction = new THREE.Vector3().setComponent(i, 1);
+            const plus = new THREE.Matrix4().makeRotationAxis(direction, Math.PI / 2);
+            plus.elements = plus.elements.map(n => Math.round(n) || 0);
+            return [plus.clone().transpose(), plus];
+        });
+        const originGuide = new THREE.Group();
+        const guideVertices = [], guideColors = [];
+        for (let axis = 0; axis < 3; axis++) {
+            const tip = new THREE.Vector3().setComponent(axis, 1);
+            const color = new THREE.Color([0xff6560, 0x85ee7e, 0x75adff][axis]);
+            function line(a, b) {
+                guideVertices.push(a.x, a.y, a.z, b.x, b.y, b.z);
+                guideColors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+            }
+            line(new THREE.Vector3(), tip);
+            for (let cross = 0; cross < 3; cross++) if (cross !== axis) {
+                for (const sign of [-1, 1]) line(tip, tip.clone().multiplyScalar(.78).setComponent(cross, sign * .09));
+            }
+        }
+        const axisLines = new THREE.BufferGeometry();
+        axisLines.setAttribute('position', new THREE.Float32BufferAttribute(guideVertices, 3));
+        axisLines.setAttribute('color', new THREE.Float32BufferAttribute(guideColors, 3));
+        const axisArrows = new THREE.LineSegments(axisLines, new THREE.LineBasicMaterial({
+            vertexColors:true, transparent:true, depthTest:false, depthWrite:false, toneMapped:false
+        }));
+        axisArrows.renderOrder = 98;
+        originGuide.add(axisArrows);
+        originGuide.visible = false;
+        worldGroup.add(originGuide);
+        const originTip = new THREE.Vector3(), originGuidePosition = new THREE.Vector3();
+        const originControls = document.getElementById('desktop-origin');
+        const originFields = Array.from(originControls.querySelectorAll('input'));
+        const originRotationReadout = document.getElementById('origin-directions');
+        let originMenuTargets = [];
+        let objExportsInProgress = 0;
+
+        function frameAxes(frame) {
+            const e = frame.elements;
+            return originAxes.map((_, i) => e[4*i] || 2*e[4*i+1] || 3*e[4*i+2]);
+        }
+        function originMetadata() {
+            return {position:projectFrame.elements.slice(12,15), axes:frameAxes(projectFrame)};
+        }
+        function validOriginCell(n) {
+            return Number.isInteger(n) && n >= -originGridLimit && n < originGridLimit;
+        }
+        function restoreProjectFrame(saved) {
+            projectFrame.identity();
+            if (Array.isArray(saved?.position) && saved.position.length===3 && saved.position.every(validOriginCell) &&
+                Array.isArray(saved.axes) && saved.axes.length===3 &&
+                saved.axes.every(n=>Number.isInteger(n) && Math.abs(n)>=1 && Math.abs(n)<=3) &&
+                new Set(saved.axes.map(Math.abs)).size===3) {
+                const basis = saved.axes.map(n => new THREE.Vector3().setComponent(Math.abs(n)-1, Math.sign(n)));
+                const frame = new THREE.Matrix4().makeBasis(...basis);
+                if (frame.determinant()===1) projectFrame.copy(frame).setPosition(...saved.position);
+            }
+            originDraft.copy(projectFrame);
+        }
+        function axisDirections() {
+            return frameAxes(originDraft).map((n,i)=>originAxes[i]+' → '+(n>0?'+':'−')+originAxes[Math.abs(n)-1]).join('    ');
+        }
+        function syncOriginControls(writeFields=true) {
+            const editing = activeTool==='origin';
+            originGuide.visible = editing;
+            originControls.hidden = !editing;
+            if (!editing) return;
+            const pose = new THREE.Matrix4().copy(projectFrame).invert().multiply(originDraft);
+            originGuide.position.setFromMatrixPosition(pose).multiplyScalar(VOXEL_SIZE);
+            originGuide.quaternion.setFromRotationMatrix(pose);
+            originControls.querySelector('fieldset').disabled = !!formJob?.originChange;
+            if (writeFields) originFields.forEach((field, i)=>{field.value=originDraft.elements[12+i];});
+            originRotationReadout.textContent = axisDirections();
+            leftMenuNeedsUpdate = true;
+        }
+        function sizeOriginGuide() {
+            originGuide.getWorldPosition(originGuidePosition);
+            const view = renderer.xr.isPresenting ? camera : desktopCamera;
+            const length = Math.max(.045, originGuidePosition.distanceTo(view.position) * .072);
+            originGuide.scale.setScalar(length / Math.max(.000001, worldGroup.scale.x));
+        }
+        function turnOrigin(axis, sign) {
+            originDraft.multiply(quarterTurns[axis][sign>0 ? 1 : 0]);
+            syncOriginControls(false);
+        }
+        function pickOrigin(hand) {
+            if (!formHandTracked(hand)) return;
+            readControllerTip(hand, originTip).divideScalar(VOXEL_SIZE).round().applyMatrix4(projectFrame);
+            if (![originTip.x,originTip.y,originTip.z].every(validOriginCell)) {
+                noticeOrigin('Origin is outside the project coordinate range.'); return;
+            }
+            originDraft.setPosition(originTip);
+            syncOriginControls();
+            noticeOrigin('Origin point picked','A TO TURN OR APPLY');
+        }
+        function resetOriginDraft(original) {
+            if (original) originDraft.identity(); else originDraft.copy(projectFrame);
+            syncOriginControls();
+        }
+        function drawOriginMenu() {
+            studioHeader(leftMenuCtx,'Model Origin','A / EDIT');
+            originMenuTargets = [];
+            function key(x,y,w,h,label,active,action) {
+                drawButton(leftMenuCtx,x,y,w,h,label,active);
+                originMenuTargets.push({x,y,w,h,action});
+            }
+            function label(y, value) {
+                leftMenuCtx.fillStyle=studioPalette.muted; leftMenuCtx.font='bold 16px monospace';
+                leftMenuCtx.textAlign='center'; leftMenuCtx.textBaseline='middle';
+                leftMenuCtx.fillText(value,256,y,468);
+            }
+            studioSection(leftMenuCtx,'Origin in original project voxels',78);
+            label(107, originAxes.map((a,i)=>a+' '+originDraft.elements[12+i]).join('     '));
+            label(141, axisDirections());
+            studioSection(leftMenuCtx,'Turn about a local axis',189);
+            originAxes.forEach((a,i)=>{
+                const x=20+i*161;
+                key(x,206,150,49,a+' −90°',false,()=>turnOrigin(i,-1));
+                key(x,264,150,49,a+' +90°',false,()=>turnOrigin(i,1));
+            });
+            key(20,335,230,45,'RESET TO ORIGINAL',false,()=>resetOriginDraft(true));
+            key(262,335,230,45,'DISCARD CHANGES',false,()=>resetOriginDraft(false));
+            key(20,393,472,56,'APPLY ORIGIN',!originDraft.equals(projectFrame),applyOriginDraft);
+            label(479,'Right trigger places the new zero on the grid.');
         }
 
         // --- Previews & Cursors ---
@@ -3016,7 +3171,7 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
             let effSizeLeft = leftOverride !== undefined ? leftOverride : (activeTool === 'line' ? lineRadius() : cursorSettings.size);
             let effSizeRight = rightOverride !== undefined ? rightOverride : (activeTool === 'line' ? lineRadius() : cursorSettings.size);
             
-            if (isDropperActive || activeTool === 'box' || activeTool === 'extrude' || activeTool === 'quadsphere' || activeTool === 'cylinder' || activeTool === 'torus' || activeTool === 'select' || activeTool === 'plane' || activeTool === 'triangle' || activeTool === 'icosahedron' || (activeTool === 'paint' && paintMode === 'bucket')) {
+            if (isDropperActive || activeTool === 'origin' || activeTool === 'box' || activeTool === 'extrude' || activeTool === 'quadsphere' || activeTool === 'cylinder' || activeTool === 'torus' || activeTool === 'select' || activeTool === 'plane' || activeTool === 'triangle' || activeTool === 'icosahedron' || (activeTool === 'paint' && paintMode === 'bucket')) {
                 effSizeLeft = 1;
                 effSizeRight = 1;
             }
@@ -3030,7 +3185,7 @@ const bucketPreviewMesh = new THREE.InstancedMesh(voxelGeometry, new THREE.MeshB
             }
 
             const isRibbonShape = (activeTool === 'brush' && cursorSettings.shape === 'ribbon');
-            const isBoxShape = isDropperActive || ((cursorSettings.shape === 'cube' || (cursorSettings.shape === 'ribbon' && activeTool !== 'brush')) && activeTool !== 'sculpt' && activeTool !== 'bouncy') || activeTool === 'box' || activeTool === 'select' || activeTool === 'cylinder' || activeTool === 'torus' || activeTool === 'quadsphere' || activeTool === 'plane' || activeTool === 'triangle' || activeTool === 'icosahedron' || (activeTool === 'paint' && paintMode === 'bucket');
+            const isBoxShape = isDropperActive || activeTool === 'origin' || ((cursorSettings.shape === 'cube' || (cursorSettings.shape === 'ribbon' && activeTool !== 'brush')) && activeTool !== 'sculpt' && activeTool !== 'bouncy') || activeTool === 'box' || activeTool === 'select' || activeTool === 'cylinder' || activeTool === 'torus' || activeTool === 'quadsphere' || activeTool === 'plane' || activeTool === 'triangle' || activeTool === 'icosahedron' || (activeTool === 'paint' && paintMode === 'bucket');
             const isBouncyShape = (activeTool === 'bouncy');
 
             const widthL = (2*effSizeLeft + (activeTool==='sculpt' && !isDropperActive ? 1 : -1)) * VOXEL_SIZE;
@@ -3657,6 +3812,7 @@ function updatePlanePreview(start, end, isPainting) {
         }
         function updateLeftMenuTexture() {
             studioPanel(leftMenuCtx,512,512);
+            if (activeTool==='origin') { drawOriginMenu(); leftMenuTexture.needsUpdate=true; return; }
             if (activeTool === 'box' && boxSizeEditor) {
                 drawBoxSizeEditor();
                 leftMenuTexture.needsUpdate = true;
@@ -4009,6 +4165,11 @@ function updatePlanePreview(start, end, isPainting) {
             return null;
         }
         function handleLeftMenuClick(cx, cy) {
+            if (activeTool==='origin') {
+                const key=originMenuTargets.find(t=>cx>=t.x && cx<t.x+t.w && cy>=t.y && cy<t.y+t.h);
+                key?.action();
+                return;
+            }
             if (activeTool === 'box' && boxSizeEditor) { clickBoxSizeEditor(cx, cy); return; }
             if (formPlacement[activeTool]) {
                 if (cy>=50 && cy<=92) {
@@ -4714,7 +4875,7 @@ if (cy >= 60 && cy <= 90) {
         }
 
         // Tool groups are shared by the VR index and desktop drawer.
-        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select','softSculpt','relax']};
+        const toolMenuGroups={mark:['brush','line','paint','sculpt','bouncy','extrude'],build:['plane','box','quadsphere','cylinder','triangle','icosahedron','torus'],edit:['select','softSculpt','relax','origin']};
         let toolMenuPage='mark';
         const lastToolByPage = {mark: 'brush', build: 'plane', edit: 'select'};
         const recentToolIds=['brush'];
@@ -4783,11 +4944,11 @@ if (cy >= 60 && cy <= 90) {
                 toolMenuButton(20+i*160,56,152,50,label,toolMenuPage===page,()=>setToolMenuPage(page));
             });
             rightMenuCtx.fillStyle=studioPalette.muted;rightMenuCtx.font='700 12px Consolas,monospace';rightMenuCtx.textAlign='left';
-            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / SCULPT / HISTORY'})[toolMenuPage],24,126);
+            rightMenuCtx.fillText(({mark:'STROKES / SURFACES / PAINT',build:'PRIMITIVES / SPATIAL GEOMETRY',edit:'SELECT / SCULPT / MODEL ORIGIN'})[toolMenuPage],24,126);
             if(toolMenuPage==='edit'){
                 toolMenuGroups.edit.forEach((id,i)=>{
                     const name=studioTools.find(t=>t.id===id).name;
-                    toolMenuButton(26+i*157,149,146,66,name.toUpperCase(),activeTool===id,()=>activateStudioTool(id));
+                    toolMenuButton(26+(i%2)*239,138+Math.floor(i/2)*45,222,40,name.toUpperCase(),activeTool===id,()=>activateStudioTool(id));
                 });
                 studioSection(rightMenuCtx,'UNDO / REDO',248);
                 toolMenuButton(26,270,219,62,`UNDO (${undoStack.length})`,false,()=>{performUndo();rightMenuNeedsUpdate=true;});
@@ -4834,9 +4995,10 @@ if (cy >= 60 && cy <= 90) {
             if (formPlacement[activeTool]) discardFormGesture(true);
             boxSizeEditor = null;
             finishEdgeSheet();
-            if (isSculptEdit(toolId)) {
+            if (isSculptEdit(toolId) || toolId==='origin') {
                 if (isDrawing) onSelectEnd.call(xrRight);
                 if (isErasing) onSelectEnd.call(xrLeft);
+                if (formJob) { formJob.finished.then(()=>activateStudioTool(toolId)); return; }
             }
             softGuides.visible=false;
             if (hasSelection) {
@@ -4849,6 +5011,10 @@ if (cy >= 60 && cy <= 90) {
             isPreviewingExtrude=isPreviewingBox=false;
             hideAllPreviews();bucketPreviewMesh.visible=linePreviewMesh.visible=false;
             lineAnchorHeld = false;
+            if (toolId==='origin' || activeTool==='origin') {
+                originDraft.copy(projectFrame);
+                if (toolId==='origin') { isDropperActive=false; colorMenuNeedsUpdate=true; }
+            }
             activeTool=toolId;
             toolMenuPage=Object.entries(toolMenuGroups).find(([_,ids])=>ids.includes(toolId))?.[0]||'mark';
             lastToolByPage[toolMenuPage] = toolId;
@@ -5392,6 +5558,10 @@ if (cy >= 60 && cy <= 90) {
         }
 
         async function exportToOBJ() {
+            objExportsInProgress++;
+            try { await writeOBJ(); } finally { objExportsInProgress--; }
+        }
+        async function writeOBJ() {
             closeWideBrush();closeSelectionStroke();
             if (formJob) await formJob.finished;
             if (relaxStroke) {endRelaxStroke(true);await relaxInput.finished;}
@@ -5816,6 +5986,7 @@ if (cy >= 60 && cy <= 90) {
         function vtbMetadata() {
             return {
                 v: 1,
+                modelOrigin: originMetadata(),
                 surfaceDetail: renderMode === 'standard' ? 'full' : 'auto',
                 wp: [worldGroup.position.x, worldGroup.position.y, worldGroup.position.z],
                 wq: [worldGroup.quaternion.x, worldGroup.quaternion.y, worldGroup.quaternion.z, worldGroup.quaternion.w],
@@ -6150,9 +6321,10 @@ if (cy >= 60 && cy <= 90) {
                 if (meta.surfaceDetail === 'full') renderMode = 'standard';
 
                 // 2. Restore world transform, palette, materials, symmetry, and tool settings
-                if (meta.wp) worldGroup.position.set(meta.wp[0], meta.wp[1], meta.wp[2]);
-                if (meta.wq) worldGroup.quaternion.set(meta.wq[0], meta.wq[1], meta.wq[2], meta.wq[3]);
-                if (meta.ws) worldGroup.scale.set(meta.ws[0], meta.ws[1], meta.ws[2]);
+                restoreProjectFrame(meta.modelOrigin);
+                worldGroup.position.fromArray(meta.wp || [0,0,0]);
+                worldGroup.quaternion.fromArray(meta.wq || [0,0,0,1]);
+                worldGroup.scale.fromArray(meta.ws || [1,1,1]);
 
                 if (meta.ms) {
                     activeMatSlot = meta.ms[0];
@@ -7274,6 +7446,7 @@ if (cy >= 60 && cy <= 90) {
 
         function hideSelectionSource(hide) {
             if (selectionHidden===hide || !baseSelection?.masks) return;
+            if (hide && originSurfaceHold) releaseOriginSurfaces();
             selectionHidden=hide;
             for (const [region,clip] of baseSelection.masks) for (const mesh of region.meshes) {
                 const m=(hide ? surfaceMaterial : clip.materials).indexOf(mesh.material);
@@ -8577,24 +8750,24 @@ if (cy >= 60 && cy <= 90) {
             out.set(bestX, bestY, bestZ).multiplyScalar(VOXEL_SIZE);
             return true;
         }
-        const sheetRightTip = new THREE.Vector3(), sheetTipDirection = new THREE.Vector3();
-        function readSheetTip(hand, out) {
+        const sheetRightTip = new THREE.Vector3(), controllerTipDirection = new THREE.Vector3();
+        function readControllerTip(hand, out) {
             hand.updateWorldMatrix(true, false);
-            sheetTipDirection.set(0, 0, -1).transformDirection(hand.matrixWorld);
-            out.setFromMatrixPosition(hand.matrixWorld).addScaledVector(sheetTipDirection, .05);
+            controllerTipDirection.set(0, 0, -1).transformDirection(hand.matrixWorld);
+            out.setFromMatrixPosition(hand.matrixWorld).addScaledVector(controllerTipDirection, .05);
             return worldGroup.worldToLocal(out);
         }
         function updateSheetEdgeTarget() {
             sheetEdgeSphere.visible = formHandTracked(xrLeft);
             if (sheetEdgeSphere.visible) {
-                readSheetTip(xrLeft, sheetEdgeSphere.position);
+                readControllerTip(xrLeft, sheetEdgeSphere.position);
                 sheetEdgeSphere.scale.setScalar(sheetEdgeRadius * VOXEL_SIZE);
             }
             const aimingMenu = (leftMenuHovered && leftMenuMesh.visible) || (colorMenuHovered && colorMenuMesh.visible) ||
                 (rightMenuHovered && rightMenuMesh.visible) || (globalMenuHovered && globalMenuMesh.visible);
             sheetEdgeMarker.visible = sheetEdgeSphere.visible && formHandTracked(xrRight) && xrLeft !== xrRight &&
                 !aimingMenu && !isDropperActive && findSheetEdgeVoxel(sheetEdgeSphere.position,
-                    readSheetTip(xrRight, sheetRightTip), sheetEdgeRadius, sheetEdgeMarker.position);
+                    readControllerTip(xrRight, sheetRightTip), sheetEdgeRadius, sheetEdgeMarker.position);
             if (sheetEdgeMarker.visible) {
                 // Trigger events can arrive between animation frames. Use this sample for both ends.
                 rightTargetLocal.set(Math.round(sheetRightTip.x / VOXEL_SIZE), Math.round(sheetRightTip.y / VOXEL_SIZE),
@@ -9275,6 +9448,205 @@ if (cy >= 60 && cy <= 90) {
                 }
                 if ((f.ticks+=4)>=192) { f.ticks=0; yield; }
             }
+        }
+
+        class OriginChange {
+            constructor(before, after) {
+                this.before = before.clone();
+                this.after = after.clone();
+                this.count = 0; // The previous frame stays fully editable until publication.
+            }
+        }
+
+        function noticeOrigin(message, hint='') {
+            formNoticeUntil = performance.now()+5000;
+            formStatus(message,hint);
+        }
+        function applyOriginDraft() {
+            if (originDraft.equals(projectFrame)) return;
+            beginOriginChange(new OriginChange(projectFrame, originDraft), 'build');
+        }
+        function beginOriginChange(change, phase) {
+            if (formJob) return;
+            if (activeVTBSave || vtbLoading || objExportsInProgress) {
+                noticeOrigin('Finish the file operation before changing the origin.'); return;
+            }
+            if (isDrawing || isErasing || formGesture || softStroke || relaxStroke || hasSelection) {
+                noticeOrigin('Finish the current edit before changing the origin.'); return;
+            }
+            const target = phase==='undo' ? change.before : change.after;
+            const job = newFormJob('origin', phase, change);
+            job.originChange = true;
+            syncOriginControls();
+            job.progress = 0;
+            job.iterator = changeProjectFrame(job, target);
+            formStatus('Updating model origin…', phase==='build' ? 'X TO CANCEL' : '');
+        }
+
+        // A signed permutation and an integer translation are a bijection of the voxel grid.
+        // A source chunk meets at most eight destination chunks. The same local lookup table
+        // applies to every chunk, independent of its position or material.
+        function* remapOriginChunks(transform, job) {
+            const records = new Map(), size=CHUNK_SIZE, mask=size-1;
+            const e=transform.elements, point=new THREE.Vector3();
+            function recordAt(x,y,z) {
+                if (Math.min(x,y,z)<-32768 || Math.max(x,y,z)>32767)
+                    throw new RangeError('This origin would put voxels outside the VTB range.');
+                const key=chunkKey(x,y,z);
+                let result=records.get(key);
+                if (!result) {
+                    result={cx:x,cy:y,cz:z,layers:[null,null,null,null],parts:[],counts:[0,0,0,0]};
+                    records.set(key,result);
+                }
+                return result;
+            }
+            if (!totalActiveVoxels) return records;
+            // Moving by whole chunks along the same axes reuses the complete layer buffers.
+            if (e[0]===1 && e[5]===1 && e[10]===1 && !(e[12]%size || e[13]%size || e[14]%size)) {
+                for (const c of chunks.values()) {
+                    if (c.layers.some(l=>l?.count)) recordAt(c.cx+e[12]/size,c.cy+e[13]/size,c.cz+e[14]/size).layers=c.layers;
+                    yield;
+                }
+                return records;
+            }
+
+            const first=point.set(mask/2,mask/2,mask/2).applyMatrix4(transform).addScalar(-mask/2)
+                .divideScalar(size).floor().clone();
+            const mapping=new Uint32Array(CHUNK_VOL);
+            for (let local=0;local<CHUNK_VOL;local++) {
+                const p=point.set(local&mask,(local>>5)&mask,local>>10).applyMatrix4(transform);
+                const octant=((p.x>>5)-first.x) | (((p.y>>5)-first.y)<<1) | (((p.z>>5)-first.z)<<2);
+                mapping[local]=(octant<<15) | (p.x&mask) | ((p.y&mask)<<5) | ((p.z&mask)<<10);
+                if ((local&4095)===4095) yield;
+            }
+            const counts=new Uint32Array(8), offsets=new Uint32Array(8);
+            const total=2*totalActiveVoxels;
+            let done=0;
+            for (const c of chunks.values()) {
+                const x=first.x+e[0]*c.cx+e[4]*c.cy+e[8]*c.cz;
+                const y=first.y+e[1]*c.cx+e[5]*c.cy+e[9]*c.cz;
+                const z=first.z+e[2]*c.cx+e[6]*c.cy+e[10]*c.cz;
+                for (const layer of c.layers) {
+                    if (!layer?.count) continue;
+                    const locals=layer.indexToLocal, n=layer.count;
+                    counts.fill(0);
+                    for (let i=0;i<n;i++) counts[mapping[locals[i]]>>>15]++;
+                    let order=null;
+                    if (counts[mapping[locals[0]]>>>15]!==n) {
+                        order=new Uint16Array(n);
+                        offsets[0]=0;
+                        for (let k=1;k<8;k++) offsets[k]=offsets[k-1]+counts[k-1];
+                        for (let i=0;i<n;i++) order[offsets[mapping[locals[i]]>>>15]++]=i;
+                    }
+                    let start=0;
+                    for (let k=0;k<8;k++) if (counts[k]) {
+                        const dest=recordAt(x+(k&1),y+((k>>1)&1),z+(k>>2));
+                        dest.parts.push({layer,order,start,end:start+counts[k]});
+                        dest.counts[layer.matType]+=counts[k];
+                        start+=counts[k];
+                    }
+                    done+=n; job.progress=Math.floor(100*done/total);
+                    yield;
+                }
+                yield;
+            }
+            const rgbByLocal=new Uint32Array(CHUNK_VOL);
+            for (const dest of records.values()) {
+                for (let m=0;m<4;m++) {
+                    const n=dest.counts[m];
+                    if (!n) continue;
+                    const layer=new ChunkLayer(dest.cx,dest.cy,dest.cz,m,n);
+                    let used=0;
+                    for (const part of dest.parts) {
+                        if (part.layer.matType!==m) continue;
+                        const src=part.layer;
+                        for (let i=part.start;i<part.end;i++) {
+                            const slot=part.order ? part.order[i] : i;
+                            const local=mapping[src.indexToLocal[slot]]&32767;
+                            layer.indexToLocal[used++]=local;
+                            rgbByLocal[local]=readRGB(src.colors,3*slot);
+                        }
+                    }
+                    layer.indexToLocal.sort();
+                    for (let i=0;i<n;i++) {
+                        const rgb=rgbByLocal[layer.indexToLocal[i]], j=3*i;
+                        layer.colors[j]=rgb;layer.colors[j+1]=rgb>>>8;layer.colors[j+2]=rgb>>>16;
+                    }
+                    layer.count=n;
+                    dest.layers[m]=layer;
+                    done+=n; job.progress=Math.floor(100*done/total);
+                    yield;
+                }
+                dest.parts=null;
+            }
+            return records;
+        }
+
+        // Display the last complete surfaces while the renderer builds the new chunk layout.
+        let originSurfaceHold=null, originSurfacePending=null;
+        function releaseOriginSurfaces() {
+            if (!originSurfaceHold) return;
+            modelGroup.remove(originSurfaceHold);
+            for (const mesh of originSurfaceHold.children) mesh.geometry.dispose();
+            originSurfaceHold=null;
+            originSurfacePending=null;
+            for (const r of regions.values()) for (const mesh of r.meshes) mesh.visible=!softStroke?.handoff?.has(r);
+        }
+        function holdOriginSurfaces(oldToNew) {
+            if (!originSurfaceHold) {
+                const hold=new THREE.Group();
+                for (const r of regions.values()) {
+                    for (const mesh of r.meshes) hold.add(mesh);
+                    r.meshes=[];
+                }
+                if (!hold.children.length) return;
+                hold.matrixAutoUpdate=false;
+                modelGroup.add(hold);
+                originSurfaceHold=hold;
+            }
+            const metres=oldToNew.clone();
+            for (let i=12;i<15;i++) metres.elements[i]*=VOXEL_SIZE;
+            originSurfaceHold.matrix.premultiply(metres);
+            originSurfaceHold.matrixWorldNeedsUpdate=true;
+        }
+
+        function* changeProjectFrame(job, target) {
+            const oldToNew=target.clone().invert().multiply(projectFrame);
+            const records=yield* remapOriginChunks(oldToNew,job);
+            // All range checks and voxel storage allocations have completed. No yield during the swap.
+            holdOriginSurfaces(oldToNew);
+            resetSurfaces(true);
+            dirtyChunks.clear();
+            for (const c of chunks.values()) {
+                // Form journals keep only the old chunk coordinates for replay.
+                c.layers=[]; c.eraseMask=null; c.region=null;
+            }
+            chunks.clear(); chunkCacheKeys.fill(NaN); chunkCacheValues.fill(null); eraseMaskChunks.fill(null);
+            for (const [key,record] of records) {
+                const c=new Chunk(record.cx,record.cy,record.cz);
+                c.layers=record.layers;
+                for (const layer of c.layers) if (layer) { layer.cx=c.cx; layer.cy=c.cy; layer.cz=c.cz; }
+                chunks.set(key,c); dirtyChunks.add(c);
+            }
+            flushDirtyChunks(true);
+            if (originSurfaceHold) {
+                originSurfacePending=new Set(regions.values());
+                if (!originSurfacePending.size) releaseOriginSurfaces();
+            }
+            const newToOld=oldToNew.clone().invert();
+            for (let i=12;i<15;i++) newToOld.elements[i]*=VOXEL_SIZE;
+            worldGroup.updateMatrix();
+            worldGroup.matrix.multiply(newToOld).decompose(worldGroup.position,worldGroup.quaternion,worldGroup.scale);
+            worldGroup.updateMatrixWorld(true);
+            // The desktop camera is already looking at the same physical model.
+            if (!desktopVoxelBounds.isEmpty()) desktopVoxelBounds.applyMatrix4(oldToNew);
+            projectFrame.copy(target); originDraft.copy(target);
+            resetSheet(); lineAnchorHeld=false; lockCtx.active=false;
+            lastHoveredVoxel.set(Infinity,Infinity,Infinity);
+            lastPaintedPos.set(Infinity,Infinity,Infinity); lastErasedPos.copy(lastPaintedPos);
+            syncOriginControls();
+            job.history.count=1;
+            job.result='Model origin updated';
         }
 
         function retireOldestStroke() {
@@ -10507,6 +10879,7 @@ if (cy >= 60 && cy <= 90) {
                 if (!job.history.count) spareStrokeBuffer=job.history;
             }
             formJob=null;
+            if (job.originChange) syncOriginControls();
             if (message) formNoticeUntil=performance.now()+7000;
             else formNoticeUntil=0;
             formStatus(message);
@@ -10529,6 +10902,7 @@ if (cy >= 60 && cy <= 90) {
                 closeSelectionStroke();
                 if (message===undefined) message='Selection operation cancelled';
             }
+            if (job.originChange) { finishForm(job,message || 'Origin change cancelled'); return; }
             if (message===undefined) message=job.brush ? 'Brush stroke cancelled' : 'Shape cancelled';
             if (job.brush) {
                 closeWideBrush(); job.brush.stamps.length=0; job.brushQueue.length=0;
@@ -10597,12 +10971,13 @@ if (cy >= 60 && cy <= 90) {
                 if (now>=job.nextStatus) {
                     const count=(job.phase==='build' ? job.history.count : job.replayed).toLocaleString();
                     const action={build:job.paint ? 'Drawing' : 'Erasing',rollback:'Restoring',undo:'Undoing',redo:'Redoing'}[job.phase];
-                    const label=job.selection && job.phase==='build' ? job.action+' · '+job.progress.toLocaleString() :
+                    const label=job.originChange ? 'Updating model origin · '+job.progress+'%' : job.selection && job.phase==='build' ? job.action+' · '+job.progress.toLocaleString() :
                         action+' '+job.name+' · '+count;
                     formStatus(label,job.phase==='build' ? 'X TO CANCEL' : '');
                     job.nextStatus=now+300;
                 }
             } catch(error) {
+                if (job.originChange) { finishForm(job,error.message); return; }
                 if (!job.selection || !(error instanceof RangeError)) console.warn('Voxel form',error);
                 if (job.phase==='build') cancelForm(error.message);
                 else {
@@ -10806,6 +11181,7 @@ if (cy >= 60 && cy <= 90) {
         }
         function startSoftPull() {
             if (softStroke || !xrRight?.visible) return;
+            if (originSurfaceHold) releaseOriginSurfaces();
             const tip=readSoftTip();
             const s={...softSettings,cx:Math.round(tip.x/VOXEL_SIZE),cy:Math.round(tip.y/VOXEL_SIZE),cz:Math.round(tip.z/VOXEL_SIZE),
                 startTip:tip.clone(),syms:activeSymmetries,phase:'drag',tiles:[],clipped:new Map(),preview:null};
@@ -11310,6 +11686,7 @@ if (cy >= 60 && cy <= 90) {
             if (hasSelection) cancelSelection();
             finishEdgeSheet();
             if (undoStack.length === 0) return;
+            if (undoStack.at(-1) instanceof OriginChange) { beginOriginChange(undoStack.at(-1),'undo'); return; }
             if (undoStack[undoStack.length-1] instanceof FormHistory || undoStack[undoStack.length-1].count>65536) { replayForm(undoStack[undoStack.length-1],true); return; }
             const step = undoStack.pop();
             redoStack.push(step); 
@@ -11332,6 +11709,7 @@ if (cy >= 60 && cy <= 90) {
             if (hasSelection) cancelSelection();
             finishEdgeSheet();
             if (redoStack.length === 0) return;
+            if (redoStack.at(-1) instanceof OriginChange) { beginOriginChange(redoStack.at(-1),'redo'); return; }
             if (redoStack[redoStack.length-1] instanceof FormHistory || redoStack[redoStack.length-1].count>65536) { replayForm(redoStack[redoStack.length-1],false); return; }
             const step = redoStack.pop();
             undoStack.push(step); 
@@ -11394,7 +11772,7 @@ if (cy >= 60 && cy <= 90) {
                     handleGlobalMenuClick(Math.floor(globalMenuUV.x * 512), Math.floor((1 - globalMenuUV.y) * 1024));
                     return;
                 }
-                if (isSculptEdit(activeTool)) { leftUtilityPress=true; return; }
+                if (activeTool==='origin' || isSculptEdit(activeTool)) { leftUtilityPress=true; return; }
                 if (activeTool === 'line') {
                     if (inEdgeSheet()) { leftUtilityPress = true; return; }
                     lineAnchor.copy(leftTargetLocal);
@@ -11404,6 +11782,13 @@ if (cy >= 60 && cy <= 90) {
                 }
             }
 
+            if (activeTool==='origin' && this===xrRight && !(colorMenuHovered && colorMenuMesh.visible) && !isDropperActive) {
+                blockedFormPresses.add(this);
+                if (leftMenuHovered && leftMenuMesh.visible)
+                    handleLeftMenuClick(Math.floor(leftMenuUV.x*512),Math.floor((1-leftMenuUV.y)*512));
+                else pickOrigin(this);
+                return;
+            }
             const settings=formPlacement[activeTool];
             const rightUtility=this===xrRight && (isDropperActive || (leftMenuHovered && leftMenuMesh.visible) ||
                 (colorMenuHovered && colorMenuMesh.visible));
@@ -11994,7 +12379,7 @@ if (cy >= 60 && cy <= 90) {
                     } else {
                         cursorLeft.quaternion.identity();
                     }
-                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible && !isSculptEdit(activeTool) && !inEdgeSheet();
+                    cursorLeft.updateMatrix(); cursorLeft.visible=xrLeft.visible && activeTool!=='origin' && !isSculptEdit(activeTool) && !inEdgeSheet();
                 } else cursorLeft.visible=false;
                 
                 if(xrRight){ 
@@ -12293,7 +12678,7 @@ if (cy >= 60 && cy <= 90) {
                 }
 
                 if(hasSelection) updatePreviews(); else if(previewGroups.length>0&&previewGroups[0].visible) for(let g of previewGroups) g.visible=false;
-                const showM=activeTool!=='select' && !isSculptEdit(activeTool), showRM=showM&&!isColorPicking;
+                const showM=activeTool!=='origin' && activeTool!=='select' && !isSculptEdit(activeTool), showRM=showM&&!isColorPicking;
 
 
                 if(needsSync(cursorLeft,showM)) syncMirrorProxies(cursorLeft,getMirrorProxies(cursorLeft),showM); if(needsSync(cursorRight,showRM)) syncMirrorProxies(cursorRight,getMirrorProxies(cursorRight),showRM); if(needsSync(boxPreviewMesh,showM)) syncMirrorProxies(boxPreviewMesh,getMirrorProxies(boxPreviewMesh),showM); if(needsSync(spherePreviewMesh,showM)) syncMirrorProxies(spherePreviewMesh,getMirrorProxies(spherePreviewMesh),showM);
@@ -12307,6 +12692,7 @@ if (cy >= 60 && cy <= 90) {
                 if(needsSync(lineWireframeMesh, showM)) syncMirrorProxies(lineWireframeMesh, getMirrorProxies(lineWireframeMesh), showM);
                 
             }
+            if (originGuide.visible) sizeOriginGuide();
             if (formJob || formNoticeUntil) pumpForm();
             if (softStroke) pumpSoftPull();
             if (relaxStroke) pumpRelaxStroke();
@@ -12418,7 +12804,31 @@ if (cy >= 60 && cy <= 90) {
         document.getElementById('sphere-cap').addEventListener('change',e=>{
             sphereSection.cap=e.currentTarget.checked;leftMenuNeedsUpdate=true;
         });
+        const originForm = document.getElementById('origin-form');
+        for (const sign of [-1,1]) {
+            originAxes.forEach((axis,i)=>{
+                const key=document.createElement('button');
+                key.type='button'; key.textContent=axis+(sign>0?' +90°':' −90°');
+                key.addEventListener('click',()=>turnOrigin(i,sign));
+                document.getElementById('origin-turns').appendChild(key);
+            });
+        }
+        originForm.addEventListener('input',()=>{
+            const cells=originFields.map(field=>field.valueAsNumber);
+            if (originForm.checkValidity() && cells.every(validOriginCell)) {
+                originDraft.setPosition(...cells); syncOriginControls(false);
+            }
+        });
+        originForm.addEventListener('submit',event=>{
+            event.preventDefault();
+            if (activeTool==='origin' && originForm.reportValidity()) {
+                originDraft.setPosition(...originFields.map(field=>field.valueAsNumber)); applyOriginDraft();
+            }
+        });
+        document.getElementById('origin-discard').addEventListener('click',()=>resetOriginDraft(false));
+        document.getElementById('origin-reset').addEventListener('click',()=>resetOriginDraft(true));
         function syncDesktopToolButtons(){
+            syncOriginControls();
             syncDesktopBoxSize();
             syncDesktopSphereSection();
             document.querySelectorAll('#desktop-tool-tabs button').forEach(btn=>{
